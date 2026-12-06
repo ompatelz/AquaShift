@@ -2,6 +2,13 @@
 
 A boat / submarine open-world game in Rust ([macroquad](https://macroquad.rs) 0.4), ported from an HTML three.js prototype.
 
+![Surface](screenshots/surface.png)
+![Island](screenshots/island.png)
+![Dive](screenshots/dive.png)
+![Menu](screenshots/menu.png)
+
+Built with Claude Code; the session export is in [claude-sessions/](claude-sessions/).
+
 ## Run it
 
 1. Install Rust (stable) from https://rustup.rs
