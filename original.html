@@ -1,0 +1,3293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>AQUASHIFT — 3D Open-World Motorboat &amp; Submarine Adventure</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Orbitron:wght@600;700;800;900&display=swap');
+
+  :root {
+    --accent: #00e5ff;
+    --accent-2: #ffb703;
+    --glass: rgba(8, 22, 38, 0.68);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --text: #f0f9ff;
+    --muted: #94b8d3;
+    --danger: #ff4d6d;
+    --success: #2ee59d;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #041526; color: var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    touch-action: none;
+  }
+
+  #game-container {
+    position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1;
+  }
+  #game-container canvas { display: block; width: 100%; height: 100%; }
+
+  /* Underwater & Damage Screen Overlays */
+  #underwater-vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    opacity: 0; transition: opacity 0.6s ease;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(0, 210, 255, 0.04) 35%, rgba(0, 42, 74, 0.58) 100%);
+    box-shadow: inset 0 0 90px rgba(0, 230, 255, 0.22);
+  }
+  #splash-flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 3;
+    opacity: 0; transition: opacity 0.35s ease;
+    background: radial-gradient(circle at 50% 50%, rgba(190, 245, 255, 0.65), rgba(0, 175, 220, 0.35));
+  }
+  #damage-flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 3;
+    opacity: 0; transition: opacity 0.25s ease;
+    box-shadow: inset 0 0 110px rgba(255, 45, 85, 0.78);
+  }
+
+  /* Common Glass Card & Buttons */
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
+  }
+  body.dive-mode .glass {
+    background: rgba(2, 24, 46, 0.76);
+    border-color: rgba(0, 229, 255, 0.34);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(0, 229, 255, 0.08);
+  }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 24px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2);
+    font-family: 'Inter', sans-serif; font-weight: 700; font-size: 14px; letter-spacing: 0.04em;
+    color: #fff; background: rgba(255,255,255,0.1); cursor: pointer;
+    transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+  .btn:hover { background: rgba(255,255,255,0.18); transform: translateY(-1px); border-color: rgba(255,255,255,0.38); }
+  .btn:active { transform: translateY(1px) scale(0.98); }
+  .btn-primary {
+    background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%);
+    border-color: rgba(125, 232, 255, 0.65);
+    box-shadow: 0 6px 24px rgba(0, 168, 255, 0.42);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #19d4ff 0%, #1a84ff 100%);
+    box-shadow: 0 8px 30px rgba(0, 198, 255, 0.6);
+  }
+  .btn-gold {
+    background: linear-gradient(135deg, #ffb703 0%, #fb8500 100%);
+    border-color: rgba(255, 224, 130, 0.7);
+    color: #091521;
+    box-shadow: 0 6px 20px rgba(251, 133, 0, 0.35);
+  }
+  .btn-danger {
+    background: linear-gradient(135deg, #ff4d6d 0%, #c9184a 100%);
+    border-color: rgba(255, 140, 165, 0.5);
+  }
+  .btn-sm { padding: 7px 13px; font-size: 12px; border-radius: 10px; }
+
+  /* MAIN MENU */
+  #main-menu {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px;
+    background: radial-gradient(circle at 50% 45%, rgba(4, 24, 46, 0.25) 0%, rgba(2, 14, 28, 0.72) 100%);
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #main-menu.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  .menu-panel {
+    width: min(500px, 94vw); padding: 34px 30px; text-align: center;
+    background: rgba(6, 22, 40, 0.72);
+    border: 1px solid rgba(110, 225, 255, 0.28);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.14);
+  }
+  .logo-badge {
+    display: inline-block; padding: 4px 12px; border-radius: 999px;
+    background: rgba(0, 229, 255, 0.14); border: 1px solid rgba(0, 229, 255, 0.35);
+    color: #7eeeff; font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .logo-title {
+    font-family: 'Orbitron', sans-serif; font-size: clamp(36px, 7vw, 56px); font-weight: 900;
+    letter-spacing: 0.08em; line-height: 1.05;
+    background: linear-gradient(180deg, #ffffff 0%, #8ef3ff 52%, #00b4d8 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 22px rgba(0, 200, 255, 0.45));
+  }
+  .logo-sub {
+    margin-top: 8px; margin-bottom: 26px; color: #b6d8ee; font-size: 14px; line-height: 1.5;
+  }
+  .menu-actions { display: flex; flex-direction: column; gap: 11px; }
+  .menu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .menu-footer {
+    margin-top: 18px; display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: var(--muted); border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;
+  }
+
+  /* IN-GAME HUD */
+  #hud {
+    position: fixed; inset: 0; z-index: 10; pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+  #hud.hidden { opacity: 0; visibility: hidden; }
+  #hud .interactive { pointer-events: auto; }
+
+  /* Top-Left: Mode, Hull, Oxygen/Depth */
+  .hud-tl {
+    position: absolute; top: 14px; left: 14px; display: flex; flex-direction: column; gap: 8px;
+    width: min(255px, 46vw);
+  }
+  .mode-pill {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 13px; font-weight: 800; font-size: 12px; letter-spacing: 0.08em;
+  }
+  .mode-dot {
+    width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; display: inline-block;
+    background: #ffb703; box-shadow: 0 0 10px #ffb703;
+  }
+  body.dive-mode .mode-dot { background: #00f0ff; box-shadow: 0 0 12px #00f0ff; }
+  .stat-card { padding: 10px 13px; display: flex; flex-direction: column; gap: 8px; }
+  .bar-row { display: flex; flex-direction: column; gap: 4px; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #cde6f8; letter-spacing: 0.04em; }
+  .bar-track { height: 7px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; transition: width 0.12s linear; }
+  .fill-hull { background: linear-gradient(90deg, #ff4d6d, #2ee59d); }
+  .fill-boost { background: linear-gradient(90deg, #ffb703, #ff6b00); }
+  body.dive-mode .fill-boost { background: linear-gradient(90deg, #00e5ff, #7209b7); }
+  .fill-o2 { background: linear-gradient(90deg, #00b4d8, #90e0ef); }
+  .fill-o2.low { background: linear-gradient(90deg, #ff2a55, #ff758f); animation: pulseWarn 0.7s infinite; }
+
+  @keyframes pulseWarn { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  /* Top-Center: Zone Banner, Race HUD, Prompts */
+  .hud-tc {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    max-width: 90vw;
+  }
+  #zone-banner {
+    padding: 6px 16px; font-family: 'Orbitron', sans-serif; font-size: 12px; font-weight: 700;
+    letter-spacing: 0.16em; text-transform: uppercase; color: #dff8ff;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #race-hud {
+    display: none; padding: 10px 18px; min-width: 270px; text-align: center;
+    border-color: rgba(255, 183, 3, 0.55);
+  }
+  #race-hud.active { display: block; }
+  .race-title { font-family: 'Orbitron', sans-serif; font-size: 12px; color: #ffd166; letter-spacing: 0.1em; }
+  .race-stats { display: flex; justify-content: space-around; gap: 16px; margin-top: 5px; font-weight: 800; font-size: 15px; }
+  .race-sub { font-size: 10px; color: var(--muted); display: block; font-weight: 600; }
+
+  #interact-prompt {
+    display: none; padding: 9px 18px; font-size: 13px; font-weight: 700;
+    background: linear-gradient(135deg, rgba(0, 180, 216, 0.88), rgba(0, 114, 255, 0.88));
+    border: 1px solid rgba(180, 245, 255, 0.7); border-radius: 999px;
+    box-shadow: 0 8px 26px rgba(0, 168, 255, 0.45);
+    cursor: pointer; animation: floatPrompt 1.6s ease-in-out infinite;
+  }
+  #interact-prompt.visible { display: inline-flex; align-items: center; gap: 8px; }
+  @keyframes floatPrompt { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+  #shark-warning {
+    display: none; padding: 7px 16px; border-radius: 999px;
+    background: rgba(220, 20, 60, 0.86); border: 1px solid rgba(255, 160, 180, 0.7);
+    font-size: 12px; font-weight: 800; letter-spacing: 0.08em; animation: pulseWarn 0.6s infinite;
+  }
+  #shark-warning.visible { display: block; }
+
+  #countdown-overlay {
+    position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%);
+    font-family: 'Orbitron', sans-serif; font-size: clamp(54px, 11vw, 96px); font-weight: 900;
+    color: #fff; text-shadow: 0 0 36px rgba(0, 229, 255, 0.9);
+    z-index: 15; pointer-events: none; opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  #countdown-overlay.show { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+
+  /* Top-Right: Currency, Collectibles, Controls */
+  .hud-tr {
+    position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  }
+  .currency-bar {
+    display: flex; align-items: center; gap: 12px; padding: 8px 14px; font-size: 13px; font-weight: 800;
+  }
+  .curr-item { display: inline-flex; align-items: center; gap: 5px; }
+  .icon-gold { color: #ffd166; }
+  .icon-crystal { color: #00e5ff; }
+  .icon-pearl { color: #f7aef8; }
+  .top-btns { display: flex; gap: 6px; }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+    background: var(--glass); color: #fff; font-size: 15px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(10px); transition: background 0.15s, transform 0.15s;
+  }
+  .icon-btn:hover { background: rgba(0, 200, 255, 0.28); transform: translateY(-1px); }
+
+  /* Active Power-Up Badges */
+  #powerup-bar {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  }
+  .pu-badge {
+    padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: rgba(0, 229, 255, 0.2); border: 1px solid rgba(0, 229, 255, 0.5);
+    color: #dffbff; display: flex; align-items: center; gap: 6px;
+  }
+
+  /* Bottom-Left: Mini-Map */
+  .hud-bl {
+    position: absolute; bottom: 14px; left: 14px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .minimap-wrap {
+    padding: 6px; border-radius: 16px; position: relative;
+  }
+  #minimap {
+    display: block; width: 148px; height: 148px; border-radius: 11px;
+    background: rgba(4, 24, 44, 0.85);
+  }
+  .minimap-legend {
+    position: absolute; bottom: 10px; left: 12px; font-size: 9px; font-weight: 700;
+    color: rgba(200, 235, 255, 0.78); letter-spacing: 0.06em; pointer-events: none;
+  }
+
+  /* Bottom-Right: Speedometer + Action Buttons */
+  .hud-br {
+    position: absolute; bottom: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  }
+  .speed-card {
+    padding: 12px 18px; display: flex; align-items: baseline; gap: 8px; min-width: 155px; justify-content: flex-end;
+  }
+  .speed-num {
+    font-family: 'Orbitron', sans-serif; font-size: 34px; font-weight: 900; line-height: 1;
+    color: #fff; text-shadow: 0 0 18px rgba(0, 229, 255, 0.45);
+  }
+  .speed-unit { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.1em; }
+  .depth-chip {
+    display: none; padding: 4px 10px; border-radius: 8px; font-family: 'Orbitron', sans-serif;
+    font-size: 12px; font-weight: 700; color: #7ef9ff;
+    background: rgba(0, 229, 255, 0.14); border: 1px solid rgba(0, 229, 255, 0.35);
+  }
+  body.dive-mode .depth-chip { display: inline-block; }
+
+  .action-dock { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+  .act-btn {
+    padding: 9px 13px; border-radius: 11px; font-size: 12px; font-weight: 800;
+    color: #fff; background: var(--glass); border: 1px solid rgba(255,255,255,0.2);
+    cursor: pointer; backdrop-filter: blur(10px); transition: all 0.15s ease;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .act-btn:hover { border-color: var(--accent); background: rgba(0, 200, 255, 0.22); }
+  .act-btn.primary-dive {
+    background: linear-gradient(135deg, rgba(0, 180, 216, 0.85), rgba(0, 114, 255, 0.85));
+    border-color: rgba(144, 224, 239, 0.7);
+  }
+  .kbd {
+    padding: 1px 5px; border-radius: 5px; background: rgba(255,255,255,0.16);
+    font-size: 10px; font-weight: 800; color: #d6f5ff;
+  }
+
+  /* Toast Notification */
+  #toast-container {
+    position: fixed; bottom: 185px; left: 50%; transform: translateX(-50%);
+    z-index: 18; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    pointer-events: none;
+  }
+  .toast {
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    background: rgba(5, 24, 44, 0.86); border: 1px solid rgba(0, 229, 255, 0.45);
+    color: #e6fbff; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    animation: toastIn 0.25s ease forwards;
+  }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* MODALS (Pause, Upgrades, Controls, Settings, Race Complete) */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center; padding: 16px;
+    background: rgba(2, 12, 24, 0.72); backdrop-filter: blur(8px);
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    width: min(520px, 95vw); max-height: 88vh; overflow-y: auto;
+    padding: 24px; color: var(--text);
+  }
+  .modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  .modal-title { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 800; letter-spacing: 0.06em; color: #8ef3ff; }
+  .close-x {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer;
+  }
+  .close-x:hover { background: rgba(255, 77, 109, 0.35); }
+
+  /* Upgrade Rows */
+  .upgrade-list { display: flex; flex-direction: column; gap: 10px; }
+  .upg-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 14px; border-radius: 12px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+  }
+  .upg-info { flex: 1; }
+  .upg-name { font-weight: 700; font-size: 14px; }
+  .upg-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .upg-pips { display: flex; gap: 4px; margin-top: 6px; }
+  .pip { width: 18px; height: 5px; border-radius: 99px; background: rgba(255,255,255,0.14); }
+  .pip.filled { background: #00e5ff; box-shadow: 0 0 8px rgba(0, 229, 255, 0.6); }
+
+  /* Controls Grid */
+  .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; }
+  .ctrl-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 11px; border-radius: 9px; background: rgba(255,255,255,0.05);
+  }
+  .ctrl-key {
+    padding: 3px 8px; border-radius: 6px; background: rgba(0, 229, 255, 0.16);
+    border: 1px solid rgba(0, 229, 255, 0.4); font-family: 'Orbitron', sans-serif;
+    font-size: 11px; font-weight: 700; color: #90f4ff;
+  }
+
+  /* Settings */
+  .setting-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .seg-group { display: flex; gap: 6px; }
+  .seg-btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.06); color: #cde6f8; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .seg-btn.active { background: #00b4d8; border-color: #90e0ef; color: #041526; }
+
+  /* Touch Controls (visible on touch devices or narrow viewports) */
+  #touch-controls {
+    position: fixed; bottom: 175px; left: 14px; right: 14px; z-index: 12;
+    display: none; justify-content: space-between; pointer-events: none;
+  }
+  .touch-pad { display: flex; gap: 8px; pointer-events: auto; }
+  .t-btn {
+    width: 52px; height: 52px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(6, 24, 44, 0.65); color: #fff; font-size: 18px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px);
+  }
+  .t-btn:active { background: rgba(0, 210, 255, 0.45); }
+
+  @media (max-width: 720px) {
+    #minimap { width: 112px; height: 112px; }
+    .ctrl-grid { grid-template-columns: 1fr; }
+    .speed-num { font-size: 26px; }
+    #touch-controls.enabled { display: flex; }
+  }
+  @media (pointer: coarse) {
+    #touch-controls.enabled { display: flex; }
+  }
+</style>
+</head>
+<body>
+
+<div id="game-container"></div>
+<div id="underwater-vignette"></div>
+<div id="splash-flash"></div>
+<div id="damage-flash"></div>
+<div id="countdown-overlay">3</div>
+<div id="toast-container"></div>
+
+<!-- MAIN MENU -->
+<div id="main-menu">
+  <div class="glass menu-panel">
+    <div class="logo-badge">Open-World Ocean &amp; Subsea Adventure</div>
+    <div class="logo-title">AQUASHIFT</div>
+    <p class="logo-sub">
+      Carve across tropical islands at high speed, dive seamlessly beneath the waves, race rival boats, hunt sunken treasure, and upgrade your amphibious craft.
+    </p>
+    <div class="menu-actions">
+      <button id="btn-play" class="btn btn-primary" style="font-size:16px; padding:15px 28px;">
+        ▶ LAUNCH EXPEDITION
+      </button>
+      <div class="menu-row">
+        <button id="btn-menu-controls" class="btn">Controls</button>
+        <button id="btn-menu-settings" class="btn">Settings</button>
+      </div>
+      <button id="btn-menu-sound" class="btn">🔊 Sound: ON</button>
+    </div>
+    <div class="menu-footer">
+      <span>WASD Drive &bull; SPACE Dive/Surface &bull; SHIFT Boost</span>
+      <span>WebGL 3D</span>
+    </div>
+  </div>
+</div>
+
+<!-- IN-GAME HUD -->
+<div id="hud" class="hidden">
+  <!-- Top Left -->
+  <div class="hud-tl">
+    <div class="glass mode-pill">
+      <span><span class="mode-dot"></span><span id="hud-mode-text">SURFACE BOAT</span></span>
+      <span id="hud-activity" style="font-size:10px; color:#90e0ef;">FREE ROAM</span>
+    </div>
+    <div class="glass stat-card">
+      <div class="bar-row">
+        <div class="bar-head"><span>HULL INTEGRITY</span><span id="hud-hull-pct">100%</span></div>
+        <div class="bar-track"><div id="bar-hull" class="bar-fill fill-hull" style="width:100%"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>TURBO BOOST</span><span id="hud-boost-pct">100%</span></div>
+        <div class="bar-track"><div id="bar-boost" class="bar-fill fill-boost" style="width:100%"></div></div>
+      </div>
+      <div class="bar-row" id="o2-row" style="display:none;">
+        <div class="bar-head"><span>OXYGEN / DIVE</span><span id="hud-o2-pct">100%</span></div>
+        <div class="bar-track"><div id="bar-o2" class="bar-fill fill-o2" style="width:100%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Center -->
+  <div class="hud-tc">
+    <div id="zone-banner" class="glass">
+      <span id="zone-name">TROPICAL BAY</span>
+    </div>
+    <div id="race-hud" class="glass interactive">
+      <div class="race-title" id="race-hud-title">ISLAND CIRCUIT</div>
+      <div class="race-stats">
+        <div><span class="race-sub">TIME</span><span id="race-timer">00:00.0</span></div>
+        <div><span class="race-sub">GATE</span><span id="race-cp">1/8</span></div>
+        <div><span class="race-sub">LAP</span><span id="race-lap">1/2</span></div>
+        <div><span class="race-sub">POS</span><span id="race-pos">1st</span></div>
+      </div>
+      <button id="btn-quit-race" class="btn btn-sm btn-danger" style="margin-top:8px;">Leave Race (Tab)</button>
+    </div>
+    <button id="interact-prompt" class="interactive">🏁 Press E to Start Race</button>
+    <div id="shark-warning">⚠ SHARK PURSUIT — USE DEEP BOOST!</div>
+  </div>
+
+  <!-- Top Right -->
+  <div class="hud-tr">
+    <div class="glass currency-bar">
+      <span class="curr-item" title="Gold Coins"><span class="icon-gold">●</span> <span id="hud-gold">0</span></span>
+      <span class="curr-item" title="Energy Crystals"><span class="icon-crystal">◆</span> <span id="hud-crystals">0</span></span>
+      <span class="curr-item" title="Rare Pearls"><span class="icon-pearl">✦</span> <span id="hud-pearls">0</span></span>
+    </div>
+    <div class="top-btns interactive">
+      <button id="btn-hud-upgrades" class="icon-btn" title="Upgrades (U)">⚙</button>
+      <button id="btn-hud-sound" class="icon-btn" title="Toggle Sound (M)">🔊</button>
+      <button id="btn-hud-pause" class="icon-btn" title="Pause (Esc)">⏸</button>
+    </div>
+    <div id="powerup-bar"></div>
+  </div>
+
+  <!-- Bottom Left: Mini-Map -->
+  <div class="hud-bl">
+    <div class="glass minimap-wrap">
+      <canvas id="minimap" width="160" height="160"></canvas>
+      <div class="minimap-legend">N ↑ &bull; 🏁 RACES &bull; ● LOOT</div>
+    </div>
+  </div>
+
+  <!-- Bottom Right: Speed & Actions -->
+  <div class="hud-br">
+    <div class="depth-chip" id="hud-depth">DEPTH: 0.0m</div>
+    <div class="glass speed-card">
+      <span class="speed-num" id="hud-speed">0</span>
+      <span class="speed-unit">KTS</span>
+    </div>
+    <div class="action-dock interactive">
+      <button id="btn-act-sonar" class="act-btn" title="Sonar Pulse (X)">📡 Sonar <span class="kbd">X</span></button>
+      <button id="btn-act-boost" class="act-btn" title="Hold Shift for Boost">⚡ Boost <span class="kbd">Shift</span></button>
+      <button id="btn-act-dive" class="act-btn primary-dive" title="Transform Dive/Surface (Space)">🌊 Dive <span class="kbd">Space</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- TOUCH CONTROLS -->
+<div id="touch-controls">
+  <div class="touch-pad">
+    <button class="t-btn" id="t-left">◀</button>
+    <button class="t-btn" id="t-right">▶</button>
+  </div>
+  <div class="touch-pad">
+    <button class="t-btn" id="t-down">▼</button>
+    <button class="t-btn" id="t-up">▲</button>
+    <button class="t-btn" id="t-rev">S</button>
+    <button class="t-btn" id="t-gas">W</button>
+  </div>
+</div>
+
+<!-- PAUSE MODAL -->
+<div id="modal-pause" class="modal-backdrop">
+  <div class="glass modal-box" style="text-align:center;">
+    <div class="modal-header">
+      <div class="modal-title">PAUSED</div>
+      <button class="close-x" data-close="modal-pause">✕</button>
+    </div>
+    <div class="menu-actions">
+      <button id="btn-resume" class="btn btn-primary">▶ Resume Exploration</button>
+      <button id="btn-pause-upgrades" class="btn btn-gold">⚙ Vehicle Upgrades</button>
+      <div class="menu-row">
+        <button id="btn-pause-controls" class="btn">Controls</button>
+        <button id="btn-pause-settings" class="btn">Settings</button>
+      </div>
+      <button id="btn-restart" class="btn">↻ Restart Expedition</button>
+      <button id="btn-to-menu" class="btn btn-danger">Main Menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- UPGRADES MODAL -->
+<div id="modal-upgrades" class="modal-backdrop">
+  <div class="glass modal-box">
+    <div class="modal-header">
+      <div class="modal-title">VEHICLE UPGRADES</div>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <span style="font-weight:800; color:#ffd166;">● <span id="upg-gold-bal">0</span> Gold</span>
+        <button class="close-x" data-close="modal-upgrades">✕</button>
+      </div>
+    </div>
+    <div id="upgrade-list" class="upgrade-list"></div>
+    <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; padding-top:12px; border-top:1px solid rgba(255,255,255,0.1);">
+      <span style="font-size:12px; color:var(--muted);">Hull Condition: <strong id="upg-hull-txt" style="color:#2ee59d;">100%</strong></span>
+      <button id="btn-repair-hull" class="btn btn-sm btn-primary">Repair Hull (40 Gold)</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONTROLS MODAL -->
+<div id="modal-controls" class="modal-backdrop">
+  <div class="glass modal-box">
+    <div class="modal-header">
+      <div class="modal-title">CONTROLS</div>
+      <button class="close-x" data-close="modal-controls">✕</button>
+    </div>
+    <div class="ctrl-grid">
+      <div class="ctrl-row"><span>Accelerate / Reverse</span><span class="ctrl-key">W / S</span></div>
+      <div class="ctrl-row"><span>Steer Left / Right</span><span class="ctrl-key">A / D</span></div>
+      <div class="ctrl-row"><span>Dive / Surface Transform</span><span class="ctrl-key">SPACE</span></div>
+      <div class="ctrl-row"><span>Turbo / Deep Boost</span><span class="ctrl-key">SHIFT</span></div>
+      <div class="ctrl-row"><span>Sub Ascend / Descend</span><span class="ctrl-key">Q / E</span></div>
+      <div class="ctrl-row"><span>Sub Depth (Alt)</span><span class="ctrl-key">↑ / ↓</span></div>
+      <div class="ctrl-row"><span>Start Nearby Race</span><span class="ctrl-key">E</span></div>
+      <div class="ctrl-row"><span>Sonar Pulse</span><span class="ctrl-key">X</span></div>
+      <div class="ctrl-row"><span>Upgrade Garage</span><span class="ctrl-key">U</span></div>
+      <div class="ctrl-row"><span>Pause / Mute</span><span class="ctrl-key">ESC / M</span></div>
+    </div>
+    <p style="margin-top:14px; font-size:12px; color:var(--muted); line-height:1.5;">
+      Tip: Approach any glowing golden or cyan beacon on the Mini-Map and press <strong>E</strong> to enter an optional race. Use <strong>SPACE</strong> anywhere in deep water to transform into a submarine and explore the Coral Reef, Sunken Shipwreck, and Deep Trench!
+    </p>
+  </div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div id="modal-settings" class="modal-backdrop">
+  <div class="glass modal-box">
+    <div class="modal-header">
+      <div class="modal-title">SETTINGS</div>
+      <button class="close-x" data-close="modal-settings">✕</button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700; font-size:14px;">Graphics Quality</div>
+        <div style="font-size:12px; color:var(--muted);">Adjust resolution scale &amp; particle density</div>
+      </div>
+      <div class="seg-group" id="seg-quality">
+        <button class="seg-btn" data-val="low">Low</button>
+        <button class="seg-btn active" data-val="med">Med</button>
+        <button class="seg-btn" data-val="high">High</button>
+      </div>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700; font-size:14px;">Master Audio</div>
+        <div style="font-size:12px; color:var(--muted);">Synthesized engine, ocean &amp; effects</div>
+      </div>
+      <button id="btn-set-audio" class="btn btn-sm btn-primary">ON</button>
+    </div>
+    <div class="setting-row" style="border-bottom:none;">
+      <div>
+        <div style="font-weight:700; font-size:14px;">Camera Shake</div>
+        <div style="font-size:12px; color:var(--muted);">Subtle feedback on boost &amp; impacts</div>
+      </div>
+      <button id="btn-set-shake" class="btn btn-sm btn-primary">ON</button>
+    </div>
+  </div>
+</div>
+
+<!-- RACE COMPLETE MODAL -->
+<div id="modal-race-done" class="modal-backdrop">
+  <div class="glass modal-box" style="text-align:center;">
+    <div class="modal-header">
+      <div class="modal-title" id="rc-title">RACE COMPLETE!</div>
+      <button class="close-x" data-close="modal-race-done">✕</button>
+    </div>
+    <div style="font-size:38px; margin-bottom:6px;" id="rc-medal">🏆</div>
+    <div style="font-family:'Orbitron',sans-serif; font-size:28px; font-weight:900; color:#ffd166;" id="rc-time">00:42.5</div>
+    <div style="font-size:13px; color:#90e0ef; margin:6px 0 16px;" id="rc-best">Personal Best: 00:42.5</div>
+    <div style="padding:12px; border-radius:12px; background:rgba(255,255,255,0.06); margin-bottom:18px; font-size:14px;">
+      <div id="rc-place" style="font-weight:800; margin-bottom:4px;">Finished 1st Place!</div>
+      <div id="rc-reward" style="color:#ffd166; font-weight:700;">+250 Gold Earned</div>
+    </div>
+    <div class="menu-row">
+      <button id="btn-race-retry" class="btn btn-primary">↻ Race Again</button>
+      <button id="btn-race-free" class="btn">Continue Exploring</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================================
+     1. UTILITIES & PERSISTENCE
+     ============================================================================ */
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const dist2D = (x1, z1, x2, z2) => Math.hypot(x2 - x1, z2 - z1);
+  const randRange = (a, b) => a + Math.random() * (b - a);
+
+  function saveStore(key, val) {
+    try { localStorage.setItem('aquashift_' + key, JSON.stringify(val)); } catch (_) {}
+  }
+  function loadStore(key, fallback) {
+    try {
+      const v = localStorage.getItem('aquashift_' + key);
+      return v ? JSON.parse(v) : fallback;
+    } catch (_) { return fallback; }
+  }
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    const d = Math.floor((sec * 10) % 10);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`;
+  }
+
+  function showToast(msg) {
+    const box = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-8px)';
+      setTimeout(() => el.remove(), 360);
+    }, 2300);
+  }
+
+  /* ============================================================================
+     2. PROCEDURAL CANVAS TEXTURES (Fast, Zero External Assets)
+     ============================================================================ */
+  function createSandTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e5cf9c'; ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4000; i++) {
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,248,225,0.22)' : 'rgba(175,142,88,0.18)';
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(8, 8);
+    return tex;
+  }
+
+  function createRockTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#5a6168'; ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 6) {
+      ctx.fillStyle = `rgba(${70 + Math.random()*35}, ${74 + Math.random()*35}, ${80 + Math.random()*30}, 0.35)`;
+      ctx.fillRect(0, y, 256, 4 + Math.random() * 6);
+    }
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(15,20,25,0.16)';
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 3);
+    return tex;
+  }
+
+  function createCausticsTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0c435e'; ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(110, 240, 255, 0.32)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 42; i++) {
+      ctx.beginPath();
+      const x = Math.random() * 256, y = Math.random() * 256, r = 12 + Math.random() * 28;
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(22, 22);
+    return tex;
+  }
+
+  function createGlowSprite() {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(220,250,255,0.75)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* ============================================================================
+     3. SYNTHESIZED WEB AUDIO ENGINE
+     ============================================================================ */
+  class AudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.enabled = true;
+      this.started = false;
+      this.engineOsc1 = null;
+      this.engineOsc2 = null;
+      this.engineGain = null;
+      this.engineFilter = null;
+      this.ambGain = null;
+      this.ambFilter = null;
+    }
+
+    init() {
+      if (this.started) {
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return;
+      }
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.enabled ? 0.35 : 0;
+        this.master.connect(this.ctx.destination);
+
+        // Engine sound (dual oscillator + lowpass filter)
+        this.engineFilter = this.ctx.createBiquadFilter();
+        this.engineFilter.type = 'lowpass';
+        this.engineFilter.frequency.value = 260;
+
+        this.engineGain = this.ctx.createGain();
+        this.engineGain.gain.value = 0.0;
+
+        this.engineOsc1 = this.ctx.createOscillator();
+        this.engineOsc1.type = 'sawtooth';
+        this.engineOsc1.frequency.value = 55;
+
+        this.engineOsc2 = this.ctx.createOscillator();
+        this.engineOsc2.type = 'triangle';
+        this.engineOsc2.frequency.value = 110;
+
+        this.engineOsc1.connect(this.engineFilter);
+        this.engineOsc2.connect(this.engineFilter);
+        this.engineFilter.connect(this.engineGain);
+        this.engineGain.connect(this.master);
+        this.engineOsc1.start();
+        this.engineOsc2.start();
+
+        // Ocean / Underwater ambience (filtered noise)
+        const bufSize = this.ctx.sampleRate * 2;
+        const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = noiseBuf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = noiseBuf;
+        noise.loop = true;
+
+        this.ambFilter = this.ctx.createBiquadFilter();
+        this.ambFilter.type = 'lowpass';
+        this.ambFilter.frequency.value = 520;
+
+        this.ambGain = this.ctx.createGain();
+        this.ambGain.gain.value = 0.09;
+
+        noise.connect(this.ambFilter);
+        this.ambFilter.connect(this.ambGain);
+        this.ambGain.connect(this.master);
+        noise.start();
+
+        this.started = true;
+      } catch (_) {}
+    }
+
+    setEnabled(on) {
+      this.enabled = on;
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(on ? 0.35 : 0, this.ctx.currentTime, 0.05);
+      }
+    }
+
+    updateContinuous(speedRatio, underwaterFactor, boosting, paused) {
+      if (!this.started || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      if (paused || !this.enabled) {
+        this.engineGain.gain.setTargetAtTime(0, t, 0.08);
+        return;
+      }
+      const absSpd = clamp(Math.abs(speedRatio), 0, 1.6);
+      const baseFreq = lerp(48 + absSpd * 95 + (boosting ? 32 : 0), 36 + absSpd * 48 + (boosting ? 18 : 0), underwaterFactor);
+      this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.06);
+      this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.98, t, 0.06);
+
+      const cutoff = lerp(240 + absSpd * 680 + (boosting ? 400 : 0), 115 + absSpd * 130, underwaterFactor);
+      this.engineFilter.frequency.setTargetAtTime(cutoff, t, 0.08);
+      this.engineGain.gain.setTargetAtTime(0.06 + absSpd * 0.14, t, 0.08);
+
+      // Muffled ambience underwater
+      this.ambFilter.frequency.setTargetAtTime(lerp(560 + absSpd * 400, 175, underwaterFactor), t, 0.12);
+      this.ambGain.gain.setTargetAtTime(lerp(0.08 + absSpd * 0.06, 0.14, underwaterFactor), t, 0.12);
+    }
+
+    playTone(freq, endFreq, dur, type = 'sine', vol = 0.22) {
+      if (!this.started || !this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      if (endFreq !== freq) o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + dur + 0.02);
+    }
+
+    playNoiseBurst(dur, cutoff = 800, vol = 0.25) {
+      if (!this.started || !this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.setValueAtTime(cutoff, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(f); f.connect(g); g.connect(this.master);
+      src.start(t);
+    }
+
+    playCollect(kind) {
+      if (kind === 'chest') {
+        this.playTone(523, 523, 0.12, 'triangle', 0.25);
+        setTimeout(() => this.playTone(659, 659, 0.12, 'triangle', 0.25), 75);
+        setTimeout(() => this.playTone(784, 1046, 0.25, 'sine', 0.28), 150);
+      } else if (kind === 'pearl' || kind === 'crystal') {
+        this.playTone(680, 1180, 0.22, 'sine', 0.22);
+      } else {
+        this.playTone(880, 1320, 0.14, 'triangle', 0.18);
+      }
+    }
+
+    playPowerUp() {
+      this.playTone(360, 720, 0.16, 'sawtooth', 0.16);
+      setTimeout(() => this.playTone(540, 1080, 0.22, 'sine', 0.2), 90);
+    }
+
+    playTransform(toSub) {
+      if (toSub) {
+        this.playTone(460, 110, 0.85, 'sawtooth', 0.22);
+        this.playNoiseBurst(0.65, 420, 0.26);
+      } else {
+        this.playTone(130, 560, 0.75, 'sawtooth', 0.22);
+        this.playNoiseBurst(0.55, 1100, 0.28);
+      }
+    }
+
+    playCollision() {
+      this.playTone(130, 42, 0.24, 'square', 0.28);
+      this.playNoiseBurst(0.22, 340, 0.24);
+    }
+
+    playSonar() {
+      this.playTone(1480, 1460, 0.55, 'sine', 0.24);
+      setTimeout(() => this.playTone(1480, 1450, 0.45, 'sine', 0.1), 240);
+    }
+
+    playCountdown(go) {
+      this.playTone(go ? 980 : 520, go ? 1240 : 520, go ? 0.35 : 0.16, 'triangle', 0.26);
+    }
+  }
+
+  /* ============================================================================
+     4. WAVE MATH & WORLD LAYOUT DATA
+     ============================================================================ */
+  const WORLD_RADIUS = 860;
+
+  // Islands define shallow turquoise zones, beaches, hills, palm trees & collision radii
+  const ISLANDS = [
+    // Area A: Tropical Bay (center-ish ring)
+    { x: 0,    z: -95,  r: 44, h: 16, name: 'Bay Haven',      hasLighthouse: true,  hasDock: true },
+    { x: 115,  z: -35,  r: 36, h: 13, name: 'Palm Key',       hasLighthouse: false, hasDock: false },
+    { x: -110, z: -25,  r: 34, h: 12, name: 'Lagoon Atoll',   hasLighthouse: false, hasDock: false },
+    { x: 65,   z: 105,  r: 30, h: 11, name: 'Sunburst Cay',   hasLighthouse: false, hasDock: false },
+    // Area B: Open Ocean (North & East)
+    { x: 260,  z: -220, r: 52, h: 28, name: 'Crag Spire',     rocky: true },
+    { x: 350,  z: 40,   r: 42, h: 22, name: 'Storm Rock',     rocky: true },
+    { x: 110,  z: -340, r: 48, h: 25, name: 'North Bastion',  rocky: true },
+    // Area C: Coral Reef marker island (South-West)
+    { x: -240, z: 210,  r: 38, h: 14, name: 'Coral Atoll',    hasLighthouse: false },
+    // Area D: Shipwreck coast (South-East)
+    { x: 250,  z: 270,  r: 44, h: 18, name: 'Wreck Point',    rocky: true },
+    // Area E: Deep Trench rim (North-West)
+    { x: -330, z: -280, r: 58, h: 34, name: 'Abyssal Cliff',  rocky: true },
+    { x: -420, z: -60,  r: 40, h: 24, name: 'Basalt Ridge',   rocky: true }
+  ];
+
+  // Deterministic wave height shared by Ocean shader & Boat buoyancy
+  function getWaveHeight(x, z, time) {
+    // Calmer in Tropical Bay (near origin), larger in Open Ocean
+    const distOrigin = Math.hypot(x, z);
+    const ampScale = lerp(0.55, 1.35, clamp((distOrigin - 120) / 360, 0, 1));
+    const w1 = Math.sin(x * 0.045 + time * 1.35) * 0.55;
+    const w2 = Math.cos(z * 0.052 + time * 1.15) * 0.45;
+    const w3 = Math.sin((x + z) * 0.085 - time * 1.85) * 0.24;
+    return (w1 + w2 + w3) * ampScale;
+  }
+
+  function getZoneName(x, y, z) {
+    if (y < -4) {
+      if (x < -140 && z < -120 && y < -20) return 'DEEP OCEAN TRENCH';
+      if (dist2D(x, z, 195, 200) < 150) return 'SUNKEN SHIPWRECK';
+      if (dist2D(x, z, -175, 165) < 165) return 'CORAL REEF';
+      if (y < -28) return 'DEEP OCEAN';
+      return 'SUBSEA WATERS';
+    }
+    if (Math.hypot(x, z) < 190) return 'TROPICAL BAY';
+    if (x < -160 && z < -140) return 'ABYSSAL WATERS';
+    if (dist2D(x, z, -175, 165) < 165) return 'CORAL LAGOON';
+    if (dist2D(x, z, 195, 200) < 150) return 'SHIPWRECK COVE';
+    return 'OPEN OCEAN';
+  }
+
+  /* ============================================================================
+     5. OCEAN SHADER & SKY SYSTEM
+     ============================================================================ */
+  function createOceanMesh() {
+    const geo = new THREE.PlaneBufferGeometry(1400, 1400, 128, 128);
+    geo.rotateX(-Math.PI / 2);
+
+    // Pack first 8 island centers + radii into shader uniforms for turquoise shallows
+    const islandVecs = [];
+    for (let i = 0; i < 8; i++) {
+      const isl = ISLANDS[i] || { x: 9999, z: 9999, r: 1 };
+      islandVecs.push(new THREE.Vector3(isl.x, isl.z, isl.r));
+    }
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.55, 0.72, -0.42).normalize() },
+        uCamPos: { value: new THREE.Vector3() },
+        uUnderwater: { value: 0.0 },
+        uIslands: { value: islandVecs },
+        uFogColor: { value: new THREE.Color(0x9be2f5) },
+        uFogDensity: { value: 0.0014 }
+      },
+      vertexShader: `
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying float vWaveH;
+        varying vec3 vNormal;
+
+        float wave(vec2 p, float t) {
+          float distO = length(p);
+          float amp = mix(0.55, 1.35, clamp((distO - 120.0) / 360.0, 0.0, 1.0));
+          float w1 = sin(p.x * 0.045 + t * 1.35) * 0.55;
+          float w2 = cos(p.y * 0.052 + t * 1.15) * 0.45;
+          float w3 = sin((p.x + p.y) * 0.085 - t * 1.85) * 0.24;
+          return (w1 + w2 + w3) * amp;
+        }
+
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          float h = wave(wp.xz, uTime);
+          wp.y += h;
+          float hx = wave(wp.xz + vec2(0.8, 0.0), uTime);
+          float hz = wave(wp.xz + vec2(0.0, 0.8), uTime);
+          vNormal = normalize(vec3(h - hx, 0.8, h - hz));
+          vWorldPos = wp.xyz;
+          vWaveH = h;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uCamPos;
+        uniform float uUnderwater;
+        uniform vec3 uIslands[8];
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        varying vec3 vWorldPos;
+        varying float vWaveH;
+        varying vec3 vNormal;
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          // Micro-ripple normal perturbation
+          float r1 = sin(vWorldPos.x * 0.35 + uTime * 2.4) * cos(vWorldPos.z * 0.32 - uTime * 2.1);
+          float r2 = sin((vWorldPos.x - vWorldPos.z) * 0.55 + uTime * 3.1);
+          N = normalize(N + vec3(r1 * 0.07, 0.0, r2 * 0.07));
+
+          vec3 V = normalize(uCamPos - vWorldPos);
+          float dist = length(uCamPos - vWorldPos);
+
+          if (uUnderwater > 0.5) {
+            // Looking up from underwater: Snell's window + shimmering surface
+            vec3 upCol = mix(vec3(0.02, 0.34, 0.54), vec3(0.32, 0.88, 0.96), clamp(dot(-V, vec3(0.0, -1.0, 0.0)) * 1.35, 0.0, 1.0));
+            float shimmer = smoothstep(0.35, 0.95, r1 * 0.5 + 0.5) * 0.25;
+            upCol += vec3(0.4, 0.9, 1.0) * shimmer;
+            float fogF = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+            gl_FragColor = vec4(mix(upCol, uFogColor, clamp(fogF, 0.0, 1.0)), 0.82);
+            return;
+          }
+
+          // Compute shallowness near islands and bay center
+          float shallow = 1.0 - smoothstep(45.0, 210.0, length(vWorldPos.xz));
+          float shoreFoam = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float d = length(vWorldPos.xz - uIslands[i].xy) - uIslands[i].z;
+            shallow = max(shallow, 1.0 - smoothstep(0.0, 38.0, d));
+            shoreFoam = max(shoreFoam, (1.0 - smoothstep(0.0, 5.5, abs(d - 1.5))) * (0.55 + 0.45 * sin(uTime * 3.2 - d * 1.5)));
+          }
+
+          vec3 deepCol = vec3(0.015, 0.16, 0.34);
+          vec3 midCol  = vec3(0.02, 0.36, 0.56);
+          vec3 shalCol = vec3(0.08, 0.72, 0.78);
+          vec3 waterCol = mix(deepCol, midCol, clamp(vWaveH * 0.35 + 0.5, 0.0, 1.0));
+          waterCol = mix(waterCol, shalCol, clamp(shallow, 0.0, 1.0));
+
+          // Fresnel sky reflection
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+          vec3 skyRefl = vec3(0.54, 0.85, 0.98);
+          vec3 col = mix(waterCol, skyRefl, clamp(fresnel * 0.75, 0.0, 0.82));
+
+          // Subsurface turquoise glow on wave crests
+          float sss = pow(max(dot(V, -uSunDir + N * 0.4), 0.0), 3.0) * max(vWaveH, 0.0);
+          col += vec3(0.05, 0.52, 0.58) * sss * 0.42;
+
+          // Sun specular highlight
+          vec3 H = normalize(uSunDir + V);
+          float spec = pow(max(dot(N, H), 0.0), 140.0);
+          col += vec3(1.0, 0.96, 0.84) * spec * 1.25;
+
+          // Wave crest + shoreline foam
+          float crestFoam = smoothstep(0.88, 1.35, vWaveH + r2 * 0.15) * 0.45;
+          float foam = clamp(crestFoam + shoreFoam * 0.75, 0.0, 0.92);
+          col = mix(col, vec3(0.92, 0.98, 1.0), foam);
+
+          // Exponential distance fog
+          float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+          col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 0.91);
+        }
+      `,
+      transparent: true,
+      side: THREE.DoubleSide
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 2;
+    return mesh;
+  }
+
+  function createSkyDome() {
+    const geo = new THREE.SphereGeometry(1250, 28, 18);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTopColor: { value: new THREE.Color(0x1668b8) },
+        uHorizonColor: { value: new THREE.Color(0x9ee6f8) },
+        uSunDir: { value: new THREE.Vector3(0.55, 0.72, -0.42).normalize() }
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.58));
+          float sunAmt = max(dot(normalize(vDir), uSunDir), 0.0);
+          col += vec3(1.0, 0.94, 0.78) * pow(sunAmt, 24.0) * 0.45;
+          col += vec3(1.0, 0.99, 0.92) * smoothstep(0.996, 0.9992, sunAmt) * 1.2;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    return new THREE.Mesh(geo, mat);
+  }
+
+  /* ============================================================================
+     6. PROCEDURAL DETAILED MOTORBOAT / SUBMARINE VEHICLE
+     ============================================================================ */
+  function buildPlayerVehicle() {
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+
+    const whiteHullMat = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, metalness: 0.35, roughness: 0.18 });
+    const navyMat = new THREE.MeshStandardMaterial({ color: 0x0b2545, metalness: 0.55, roughness: 0.25 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0x00d9ff, emissive: 0x005577, emissiveIntensity: 0.4, metalness: 0.6, roughness: 0.2 });
+    const teakMat = new THREE.MeshStandardMaterial({ color: 0x9c6644, roughness: 0.65, metalness: 0.08 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe7f0, metalness: 0.88, roughness: 0.12 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x07263d, metalness: 0.85, roughness: 0.08, transparent: true, opacity: 0.78 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.55 });
+
+    // Sculpted V-Hull using ExtrudeGeometry along Z
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(0, -0.62);
+    hullShape.lineTo(1.32, 0.05);
+    hullShape.lineTo(1.48, 0.56);
+    hullShape.lineTo(-1.48, 0.56);
+    hullShape.lineTo(-1.32, 0.05);
+    hullShape.closePath();
+
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+      depth: 5.2, bevelEnabled: true, bevelThickness: 0.22, bevelSize: 0.14, bevelSegments: 3
+    });
+    hullGeo.translate(0, 0, -2.6);
+    const mainHull = new THREE.Mesh(hullGeo, whiteHullMat);
+    body.add(mainHull);
+
+    // Tapered Bow Nose Cone
+    const bowGeo = new THREE.ConeGeometry(1.46, 2.7, 6);
+    bowGeo.rotateX(-Math.PI / 2);
+    bowGeo.scale(1.0, 0.42, 1.0);
+    const bow = new THREE.Mesh(bowGeo, whiteHullMat);
+    bow.position.set(0, 0.12, -3.95);
+    body.add(bow);
+
+    // Racing Navy Side Stripes + Cyan Glow Trim
+    const stripeGeo = new THREE.BoxGeometry(3.04, 0.22, 4.9);
+    const stripe = new THREE.Mesh(stripeGeo, navyMat);
+    stripe.position.set(0, 0.34, -0.2);
+    body.add(stripe);
+
+    const trimGeo = new THREE.BoxGeometry(3.08, 0.07, 4.6);
+    const trim = new THREE.Mesh(trimGeo, accentMat);
+    trim.position.set(0, 0.49, -0.25);
+    body.add(trim);
+
+    // Teak Cockpit Deck
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.12, 3.6), teakMat);
+    deck.position.set(0, 0.58, 0.35);
+    body.add(deck);
+
+    // Foredeck fairing
+    const foreDeck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 2.2), navyMat);
+    foreDeck.position.set(0, 0.62, -2.1);
+    body.add(foreDeck);
+
+    // Aerodynamic Tinted Windshield
+    const windGeo = new THREE.BoxGeometry(2.25, 0.62, 0.12);
+    const windshield = new THREE.Mesh(windGeo, glassMat);
+    windshield.position.set(0, 0.94, -1.05);
+    windshield.rotation.x = -0.58;
+    body.add(windshield);
+
+    // Side windshield wings
+    [-1.12, 1.12].forEach(sx => {
+      const sideW = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 1.15), glassMat);
+      sideW.position.set(sx, 0.88, -0.45);
+      body.add(sideW);
+    });
+
+    // Dashboard & Steering Wheel
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.36, 0.55), navyMat);
+    dash.position.set(0, 0.78, -0.78);
+    body.add(dash);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.035, 8, 16), chromeMat);
+    wheel.position.set(0.45, 0.96, -0.46);
+    wheel.rotation.x = -0.35;
+    body.add(wheel);
+
+    // Dual Sport Seats
+    [-0.55, 0.55].forEach(sx => {
+      const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.24, 0.68), seatMat);
+      seatBase.position.set(sx, 0.74, 0.32);
+      body.add(seatBase);
+      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.66, 0.18), seatMat);
+      seatBack.position.set(sx, 1.06, 0.62);
+      seatBack.rotation.x = -0.18;
+      body.add(seatBack);
+    });
+
+    // Rear Spoiler / Radar Arch
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.08, 8, 18, Math.PI), chromeMat);
+    arch.position.set(0, 0.65, 1.75);
+    arch.rotation.x = -0.25;
+    body.add(arch);
+
+    // Twin Outboard Engines + Spinning Propellers
+    const props = [];
+    [-0.62, 0.62].forEach(sx => {
+      const eng = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.78, 0.72), navyMat);
+      eng.position.set(sx, 0.44, 2.9);
+      body.add(eng);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.74), accentMat);
+      cap.position.set(sx, 0.82, 2.9);
+      body.add(cap);
+
+      const prop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.08), chromeMat);
+      prop.position.set(sx, -0.15, 3.22);
+      body.add(prop);
+      props.push(prop);
+    });
+
+    // Navigation Lights (Port Red, Starboard Green, Stern White)
+    const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a55 }));
+    portLight.position.set(-1.46, 0.62, -1.6);
+    body.add(portLight);
+    const starLight = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshBasicMaterial({ color: 0x00ff88 }));
+    starLight.position.set(1.46, 0.62, -1.6);
+    body.add(starLight);
+
+    /* --- TRANSFORMABLE SUBMARINE PARTS --- */
+    // 1. Retractable Pressurized Glass Canopy Dome (slides forward & scales in during dive)
+    const canopyGeo = new THREE.SphereGeometry(1.22, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    canopyGeo.scale(1.0, 0.72, 1.82);
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0x00d4ff, metalness: 0.7, roughness: 0.1, transparent: true, opacity: 0.52,
+      emissive: 0x005577, emissiveIntensity: 0.35
+    });
+    const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+    canopy.position.set(0, 0.62, 0.35);
+    canopy.scale.set(0.01, 0.01, 0.01);
+    canopy.visible = false;
+    body.add(canopy);
+
+    // 2. Deployable Hydrofoil Dive Fins (Left & Right)
+    const finGeo = new THREE.BoxGeometry(1.55, 0.1, 0.85);
+    const leftFin = new THREE.Mesh(finGeo, accentMat);
+    leftFin.position.set(-1.35, 0.1, -0.2);
+    leftFin.scale.set(0.05, 1, 1);
+    body.add(leftFin);
+
+    const rightFin = new THREE.Mesh(finGeo, accentMat);
+    rightFin.position.set(1.35, 0.1, -0.2);
+    rightFin.scale.set(0.05, 1, 1);
+    body.add(rightFin);
+
+    // 3. Submarine Thruster Glow Rings
+    const thrusterMat = new THREE.MeshBasicMaterial({ color: 0x00f5ff, transparent: true, opacity: 0 });
+    const thrusterL = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.06, 8, 16), thrusterMat);
+    thrusterL.position.set(-0.62, 0.05, 3.25);
+    body.add(thrusterL);
+    const thrusterR = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.06, 8, 16), thrusterMat);
+    thrusterR.position.set(0.62, 0.05, 3.25);
+    body.add(thrusterR);
+
+    // 4. Underwater LED Headlight (SpotLight-free cheap PointLight + visible volumetric cone)
+    const headLight = new THREE.PointLight(0x70f3ff, 0, 52, 1.5);
+    headLight.position.set(0, 0.3, -5.2);
+    body.add(headLight);
+
+    const beamGeo = new THREE.ConeGeometry(4.2, 18, 14, 1, true);
+    beamGeo.rotateX(Math.PI / 2);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x60efff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const headBeam = new THREE.Mesh(beamGeo, beamMat);
+    headBeam.position.set(0, 0.1, -13.2);
+    body.add(headBeam);
+
+    // 5. Energy Shield Bubble (shown when Shield Power-Up active)
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x00f5d4, transparent: true, opacity: 0.22, wireframe: true
+    });
+    const shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(3.8, 2), shieldMat);
+    shieldMesh.visible = false;
+    body.add(shieldMesh);
+
+    return {
+      root, body, props, canopy, leftFin, rightFin,
+      thrusterMat, headLight, beamMat, shieldMesh, accentMat
+    };
+  }
+
+  // Simpler rival AI speedboat mesh
+  function buildRivalBoat(colorHex) {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 0.9, 5.8),
+      new THREE.MeshStandardMaterial({ color: colorHex, metalness: 0.45, roughness: 0.22 })
+    );
+    g.add(hull);
+    const bow = new THREE.Mesh(
+      new THREE.ConeGeometry(1.35, 2.4, 5),
+      new THREE.MeshStandardMaterial({ color: colorHex, metalness: 0.45, roughness: 0.22 })
+    );
+    bow.rotation.x = -Math.PI / 2;
+    bow.scale.set(1, 0.42, 1);
+    bow.position.set(0, 0, -4.0);
+    g.add(bow);
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 0.65, 2.0),
+      new THREE.MeshStandardMaterial({ color: 0x0a1e33, metalness: 0.8, roughness: 0.15 })
+    );
+    cabin.position.set(0, 0.68, -0.3);
+    g.add(cabin);
+    return g;
+  }
+
+  /* ============================================================================
+     7. OPEN-WORLD ENVIRONMENT BUILDER (Surface + Underwater)
+     ============================================================================ */
+  function buildWorld(scene, sandTex, rockTex, causticsTex) {
+    const worldData = {
+      colliders: [], // { x, y, z, r, isUnderwater }
+      buoys: [],
+      sunShafts: [],
+      seabedMesh: null
+    };
+
+    // 1. Sculpted Seabed with Caustics & Deep Trench
+    const bedGeo = new THREE.PlaneBufferGeometry(1850, 1850, 96, 96);
+    bedGeo.rotateX(-Math.PI / 2);
+    const pos = bedGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      let y = -28;
+      // Shallower in Tropical Bay
+      const dOrigin = Math.hypot(x, z);
+      if (dOrigin < 220) y = lerp(-12, -26, dOrigin / 220);
+      // Coral Reef shelf (SW)
+      const dReef = dist2D(x, z, -175, 165);
+      if (dReef < 170) y = Math.max(y, lerp(-14, -26, dReef / 170));
+      // Deep Ocean Trench (NW)
+      const dTrench = dist2D(x, z, -240, -240);
+      if (dTrench < 200) y -= (1 - dTrench / 200) * 28;
+      // Gentle underwater dunes
+      y += Math.sin(x * 0.03) * Math.cos(z * 0.03) * 2.5;
+      // Rise under islands
+      for (const isl of ISLANDS) {
+        const d = dist2D(x, z, isl.x, isl.z);
+        if (d < isl.r * 1.9) {
+          const rise = Math.pow(1 - d / (isl.r * 1.9), 2) * (28 + isl.h * 0.3);
+          y += rise;
+        }
+      }
+      pos.setY(i, y);
+    }
+    bedGeo.computeVertexNormals();
+    const bedMat = new THREE.MeshStandardMaterial({
+      map: causticsTex, color: 0x3b8ea5, roughness: 0.9, metalness: 0.05
+    });
+    const seabed = new THREE.Mesh(bedGeo, bedMat);
+    scene.add(seabed);
+    worldData.seabedMesh = seabed;
+
+    // 2. Islands, Beaches, Cliffs, Palm Trees, Lighthouse & Coastal Dock
+    const sandMat = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.88 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x2d7a47, roughness: 0.82 });
+    const rockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x6b727a, roughness: 0.92 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 });
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x2a9d4e, roughness: 0.65, side: THREE.DoubleSide });
+
+    const palmTrunks = [];
+    const palmCrowns = [];
+
+    for (const isl of ISLANDS) {
+      // Beach skirt
+      const beach = new THREE.Mesh(new THREE.ConeGeometry(isl.r * 1.18, isl.h * 0.55, 16), isl.rocky ? rockMat : sandMat);
+      beach.position.set(isl.x, isl.h * 0.12 - 2.2, isl.z);
+      scene.add(beach);
+
+      // Center peak / lush hill or cliff
+      const peak = new THREE.Mesh(new THREE.DodecahedronGeometry(isl.r * 0.68, 1), isl.rocky ? rockMat : grassMat);
+      peak.scale.set(1.0, isl.h / (isl.r * 0.65), 1.0);
+      peak.position.set(isl.x, isl.h * 0.35, isl.z);
+      scene.add(peak);
+
+      worldData.colliders.push({ x: isl.x, y: 0, z: isl.z, r: isl.r * 0.92, isUnderwater: false });
+
+      // Palm Trees on tropical islands
+      if (!isl.rocky) {
+        const count = Math.floor(isl.r / 4.2);
+        for (let p = 0; p < count; p++) {
+          const ang = (p / count) * Math.PI * 2 + Math.random() * 0.5;
+          const rad = isl.r * randRange(0.45, 0.82);
+          const px = isl.x + Math.cos(ang) * rad;
+          const pz = isl.z + Math.sin(ang) * rad;
+          const py = isl.h * 0.14 + 0.8;
+          palmTrunks.push({ x: px, y: py, z: pz, rot: Math.random() * 6.28, tilt: randRange(0.08, 0.24) });
+          palmCrowns.push({ x: px, y: py + 6.4, z: pz, rot: Math.random() * 6.28 });
+        }
+      }
+
+      // Lighthouse on Bay Haven
+      if (isl.hasLighthouse) {
+        const lh = new THREE.Group();
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.8, 3.0, 18, 12),
+          new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.5 })
+        );
+        tower.position.y = 9;
+        lh.add(tower);
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.15, 2.5, 5, 12),
+          new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 })
+        );
+        band.position.y = 10;
+        lh.add(band);
+        const lantern = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.5, 1.5, 2.6, 10),
+          new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
+        );
+        lantern.position.y = 19.2;
+        lh.add(lantern);
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(2.0, 2.4, 10),
+          new THREE.MeshStandardMaterial({ color: 0x1d3557 })
+        );
+        roof.position.y = 21.6;
+        lh.add(roof);
+        lh.position.set(isl.x + 8, isl.h * 0.55, isl.z + 10);
+        scene.add(lh);
+      }
+
+      // Coastal Wooden Dock on Bay Haven
+      if (isl.hasDock) {
+        const dockMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.6, 22), dockMat);
+        pier.position.set(isl.x, 1.2, isl.z + isl.r + 6);
+        scene.add(pier);
+      }
+    }
+
+    // Instanced Palm Trunks & Crowns (high performance)
+    if (palmTrunks.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 6.8, 6);
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, palmTrunks.length);
+      const crownGeo = new THREE.ConeGeometry(3.2, 2.2, 7);
+      const crownInst = new THREE.InstancedMesh(crownGeo, frondMat, palmCrowns.length);
+      const dummy = new THREE.Object3D();
+      palmTrunks.forEach((t, i) => {
+        dummy.position.set(t.x, t.y + 3.2, t.z);
+        dummy.rotation.set(t.tilt, t.rot, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 6.6, t.z);
+        dummy.rotation.set(0.15, t.rot, 0);
+        dummy.scale.set(1.15, 0.75, 1.15);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+      });
+      scene.add(trunkInst, crownInst);
+    }
+
+    // 3. Distant Mountain Ring on Horizon
+    const mtnMat = new THREE.MeshStandardMaterial({ color: 0x2e4a62, roughness: 0.95 });
+    const mtnGeo = new THREE.ConeGeometry(85, 115, 6);
+    const mtnCount = 24;
+    const mtnInst = new THREE.InstancedMesh(mtnGeo, mtnMat, mtnCount);
+    const dObj = new THREE.Object3D();
+    for (let i = 0; i < mtnCount; i++) {
+      const ang = (i / mtnCount) * Math.PI * 2;
+      const dist = WORLD_RADIUS + 140 + (i % 3) * 45;
+      dObj.position.set(Math.cos(ang) * dist, 38, Math.sin(ang) * dist);
+      dObj.scale.set(randRange(1.2, 2.4), randRange(0.7, 1.6), randRange(1.2, 2.4));
+      dObj.rotation.y = Math.random() * 6.28;
+      dObj.updateMatrix();
+      mtnInst.setMatrixAt(i, dObj.matrix);
+    }
+    scene.add(mtnInst);
+
+    // 4. Stylized Clouds (Instanced)
+    const cloudGeo = new THREE.SphereGeometry(22, 8, 6);
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
+    const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, 45);
+    for (let i = 0; i < 45; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = randRange(120, 950);
+      dObj.position.set(Math.cos(ang) * rad, randRange(120, 190), Math.sin(ang) * rad);
+      dObj.scale.set(randRange(1.4, 3.2), randRange(0.35, 0.65), randRange(1.1, 2.2));
+      dObj.rotation.set(0, Math.random() * 6.28, 0);
+      dObj.updateMatrix();
+      cloudInst.setMatrixAt(i, dObj.matrix);
+    }
+    scene.add(cloudInst);
+
+    // 5. Floating Sea Rocks & Navigation Buoys
+    const seaRockGeo = new THREE.DodecahedronGeometry(4.5, 0);
+    for (let i = 0; i < 22; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = randRange(130, 560);
+      const rx = Math.cos(ang) * rad, rz = Math.sin(ang) * rad;
+      if (ISLANDS.some(isl => dist2D(rx, rz, isl.x, isl.z) < isl.r + 25)) continue;
+      const rock = new THREE.Mesh(seaRockGeo, rockMat);
+      const s = randRange(0.8, 1.9);
+      rock.scale.set(s, s * 0.75, s);
+      rock.position.set(rx, -0.5, rz);
+      rock.rotation.set(Math.random(), Math.random(), Math.random());
+      scene.add(rock);
+      worldData.colliders.push({ x: rx, y: 0, z: rz, r: 4.2 * s, isUnderwater: false });
+    }
+
+    const buoyMatR = new THREE.MeshStandardMaterial({ color: 0xff4d6d, roughness: 0.4 });
+    const buoyMatW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      const bx = Math.cos(ang) * 78, bz = Math.sin(ang) * 78;
+      const bGrp = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.6, 8), i % 2 === 0 ? buoyMatR : buoyMatW);
+      bGrp.add(base);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
+      top.position.y = 1.25;
+      bGrp.add(top);
+      bGrp.position.set(bx, 0, bz);
+      scene.add(bGrp);
+      worldData.buoys.push({ mesh: bGrp, x: bx, z: bz });
+    }
+
+    // 6. AREA C: CORAL REEF (South-West: around -175, 165)
+    const coralColors = [0xff5d8f, 0xff9f1c, 0x9b5de5, 0x00f5d4, 0xf15bb5];
+    const coralGeo = new THREE.DodecahedronGeometry(2.4, 1);
+    const coralCount = 85;
+    const coralInst = new THREE.InstancedMesh(
+      coralGeo,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 }),
+      coralCount
+    );
+    const colTmp = new THREE.Color();
+    for (let i = 0; i < coralCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = randRange(12, 145);
+      const cx = -175 + Math.cos(ang) * rad;
+      const cz = 165 + Math.sin(ang) * rad;
+      const cy = -16 - Math.random() * 6;
+      dObj.position.set(cx, cy, cz);
+      dObj.scale.set(randRange(0.7, 2.2), randRange(0.8, 2.8), randRange(0.7, 2.2));
+      dObj.rotation.set(Math.random(), Math.random(), Math.random());
+      dObj.updateMatrix();
+      coralInst.setMatrixAt(i, dObj.matrix);
+      colTmp.setHex(coralColors[i % coralColors.length]);
+      coralInst.setColorAt(i, colTmp);
+    }
+    coralInst.instanceColor.needsUpdate = true;
+    scene.add(coralInst);
+
+    // Swaying Kelp / Sea Plants (Instanced)
+    const kelpGeo = new THREE.CylinderGeometry(0.18, 0.35, 9, 5);
+    const kelpMat = new THREE.MeshStandardMaterial({ color: 0x1b998b, roughness: 0.7 });
+    const kelpInst = new THREE.InstancedMesh(kelpGeo, kelpMat, 90);
+    for (let i = 0; i < 90; i++) {
+      const kx = randRange(-300, 260), kz = randRange(-180, 300);
+      dObj.position.set(kx, -20, kz);
+      dObj.scale.set(1, randRange(0.7, 1.8), 1);
+      dObj.rotation.set(randRange(-0.15, 0.15), Math.random() * 6.28, randRange(-0.15, 0.15));
+      dObj.updateMatrix();
+      kelpInst.setMatrixAt(i, dObj.matrix);
+    }
+    scene.add(kelpInst);
+
+    // 7. AREA D: SUNKEN SHIPWRECK (South-East: around 195, 200, depth -22)
+    const wreck = new THREE.Group();
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3728, roughness: 0.92 });
+    const rustMat = new THREE.MeshStandardMaterial({ color: 0x5c3c2e, metalness: 0.3, roughness: 0.85 });
+    const wHull = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 38), woodMat);
+    wreck.add(wHull);
+    const wBow = new THREE.Mesh(new THREE.ConeGeometry(7.2, 12, 4), woodMat);
+    wBow.rotation.x = -Math.PI / 2; wBow.rotation.z = Math.PI / 4;
+    wBow.position.set(0, 0.5, -24);
+    wreck.add(wBow);
+    const mast1 = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 22, 8), rustMat);
+    mast1.position.set(0, 12, -5); mast1.rotation.z = 0.22;
+    wreck.add(mast1);
+    const mast2 = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 16, 8), rustMat);
+    mast2.position.set(0, 9, 9); mast2.rotation.z = -0.35;
+    wreck.add(mast2);
+    // Glow beacon light inside wreck
+    const wreckLight = new THREE.PointLight(0xffb703, 2.2, 48);
+    wreckLight.position.set(0, 6, 0);
+    wreck.add(wreckLight);
+
+    wreck.position.set(195, -22, 200);
+    wreck.rotation.set(0.08, 0.65, 0.24);
+    scene.add(wreck);
+    worldData.colliders.push({ x: 195, y: -22, z: 200, r: 13, isUnderwater: true });
+
+    // 8. AREA E: DEEP OCEAN TRENCH ROCK ARCHES & PILLARS (NW: around -240, -240)
+    const abyssRockMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.9 });
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const rad = randRange(35, 125);
+      const px = -240 + Math.cos(ang) * rad;
+      const pz = -240 + Math.sin(ang) * rad;
+      const h = randRange(18, 36);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 7.5, h, 7), abyssRockMat);
+      pillar.position.set(px, -48 + h * 0.5, pz);
+      scene.add(pillar);
+      worldData.colliders.push({ x: px, y: -32, z: pz, r: 6.5, isUnderwater: true });
+    }
+    // Underwater Cave Arch in Coral Reef
+    const archMesh = new THREE.Mesh(new THREE.TorusGeometry(16, 4.2, 8, 16, Math.PI), rockMat);
+    archMesh.position.set(-165, -22, 155);
+    archMesh.rotation.y = 0.7;
+    scene.add(archMesh);
+
+    // 9. Volumetric Underwater Sun Rays (visible when submerged)
+    const shaftGeo = new THREE.CylinderGeometry(2.2, 8.5, 42, 8, 1, true);
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0x7ef9ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(shaftGeo, shaftMat);
+      m.position.set(randRange(-320, 320), -18, randRange(-320, 320));
+      m.rotation.z = 0.22;
+      scene.add(m);
+      worldData.sunShafts.push(m);
+    }
+    worldData.shaftMat = shaftMat;
+
+    return worldData;
+  }
+
+  /* ============================================================================
+     8. MARINE WILDLIFE (Fish Schools, Dolphins, Turtles, Patrolling Sharks)
+     ============================================================================ */
+  class MarineLifeSystem {
+    constructor(scene) {
+      this.scene = scene;
+      this.dummy = new THREE.Object3D();
+
+      // 1. Instanced Fish Schools (140 colorful reef fish)
+      const fishGeo = new THREE.ConeGeometry(0.32, 1.35, 5);
+      fishGeo.rotateX(Math.PI / 2);
+      const fishMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.2 });
+      this.fishCount = 140;
+      this.fishInst = new THREE.InstancedMesh(fishGeo, fishMat, this.fishCount);
+      this.fishData = [];
+      const fColors = [0xffbe0b, 0x00f5d4, 0xff5d8f, 0x3a86ff, 0xfb5607];
+      const c = new THREE.Color();
+      for (let i = 0; i < this.fishCount; i++) {
+        const school = i % 4;
+        const centers = [[-175, -12, 165], [195, -18, 200], [0, -10, -30], [-120, -14, 90]];
+        const [cx, cy, cz] = centers[school];
+        this.fishData.push({
+          cx, cy, cz,
+          ang: Math.random() * Math.PI * 2,
+          rad: randRange(12, 42),
+          spd: randRange(0.45, 0.95),
+          yOff: randRange(-4, 4)
+        });
+        c.setHex(fColors[i % fColors.length]);
+        this.fishInst.setColorAt(i, c);
+      }
+      this.fishInst.instanceColor.needsUpdate = true;
+      scene.add(this.fishInst);
+
+      // 2. Dolphins (leaping gracefully near surface)
+      this.dolphins = [];
+      const dolMat = new THREE.MeshStandardMaterial({ color: 0x5d8aa8, roughness: 0.25, metalness: 0.3 });
+      for (let i = 0; i < 6; i++) {
+        const g = new THREE.Group();
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.52, 3.2, 8), dolMat);
+        b.rotation.x = Math.PI / 2;
+        g.add(b);
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 4), dolMat);
+        fin.position.set(0, 0.55, 0.1);
+        fin.rotation.x = -0.35;
+        g.add(fin);
+        scene.add(g);
+        this.dolphins.push({
+          mesh: g,
+          cx: (i < 3 ? 35 : -55), cz: (i < 3 ? 25 : -130),
+          ang: i * 1.4, rad: 45 + (i % 3) * 18, spd: 0.48 + (i % 2) * 0.12
+        });
+      }
+
+      // 3. Sea Turtles (Coral Reef)
+      this.turtles = [];
+      const shellMat = new THREE.MeshStandardMaterial({ color: 0x386641, roughness: 0.6 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0x6a994e, roughness: 0.7 });
+      for (let i = 0; i < 6; i++) {
+        const g = new THREE.Group();
+        const shell = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), shellMat);
+        shell.scale.set(1.0, 0.42, 1.25);
+        g.add(shell);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), skinMat);
+        head.position.set(0, 0, -1.4);
+        g.add(head);
+        scene.add(g);
+        this.turtles.push({
+          mesh: g,
+          cx: -175 + randRange(-50, 50), cy: randRange(-14, -7), cz: 165 + randRange(-50, 50),
+          ang: Math.random() * 6.28, rad: randRange(16, 34), spd: randRange(0.18, 0.3)
+        });
+      }
+
+      // 4. Sharks (Patrol Deep Trench & Shipwreck, briefly chase underwater player)
+      this.sharks = [];
+      const sharkMat = new THREE.MeshStandardMaterial({ color: 0x495867, roughness: 0.35, metalness: 0.2 });
+      const sharkSpots = [
+        { x: -230, y: -26, z: -220 },
+        { x: -275, y: -32, z: -270 },
+        { x: 185,  y: -17, z: 215 },
+        { x: -195, y: -18, z: 120 }
+      ];
+      for (const sp of sharkSpots) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5.4, 8), sharkMat);
+        body.rotation.x = Math.PI / 2;
+        g.add(body);
+        const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 4), sharkMat);
+        dorsal.position.set(0, 0.95, 0.2);
+        dorsal.rotation.x = -0.35;
+        g.add(dorsal);
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.8, 4), sharkMat);
+        tail.position.set(0, 0.2, 2.9);
+        tail.rotation.x = -Math.PI / 2;
+        g.add(tail);
+        g.position.set(sp.x, sp.y, sp.z);
+        scene.add(g);
+        this.sharks.push({
+          mesh: g, homeX: sp.x, homeY: sp.y, homeZ: sp.z,
+          x: sp.x, y: sp.y, z: sp.z, ang: Math.random() * 6.28,
+          chasing: false, chaseTimer: 0, cooldown: 0
+        });
+      }
+    }
+
+    update(dt, time, playerPos, isUnderwater, onSharkBite) {
+      // Fish schools
+      for (let i = 0; i < this.fishCount; i++) {
+        const f = this.fishData[i];
+        f.ang += f.spd * dt;
+        const x = f.cx + Math.cos(f.ang) * f.rad;
+        const z = f.cz + Math.sin(f.ang) * f.rad;
+        const y = f.cy + f.yOff + Math.sin(time * 2.2 + i) * 0.7;
+        this.dummy.position.set(x, y, z);
+        this.dummy.rotation.set(0, -f.ang, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.fishInst.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.fishInst.instanceMatrix.needsUpdate = true;
+
+      // Dolphins leaping
+      for (const d of this.dolphins) {
+        d.ang += d.spd * dt;
+        const x = d.cx + Math.cos(d.ang) * d.rad;
+        const z = d.cz + Math.sin(d.ang) * d.rad;
+        const leap = Math.sin(time * 2.6 + d.ang * 2);
+        const y = leap > 0 ? leap * 3.8 - 0.5 : leap * 2.2 - 0.5;
+        d.mesh.position.set(x, y, z);
+        d.mesh.rotation.set(Math.cos(time * 2.6 + d.ang * 2) * 0.55, -d.ang, 0);
+      }
+
+      // Turtles
+      for (const tu of this.turtles) {
+        tu.ang += tu.spd * dt;
+        const x = tu.cx + Math.cos(tu.ang) * tu.rad;
+        const z = tu.cz + Math.sin(tu.ang) * tu.rad;
+        tu.mesh.position.set(x, tu.cy + Math.sin(time + tu.ang) * 0.8, z);
+        tu.mesh.rotation.y = -tu.ang;
+      }
+
+      // Sharks
+      let anyChasing = false;
+      for (const sh of this.sharks) {
+        if (sh.cooldown > 0) sh.cooldown -= dt;
+        const dPlayer = Math.hypot(playerPos.x - sh.x, playerPos.y - sh.y, playerPos.z - sh.z);
+
+        if (isUnderwater && sh.cooldown <= 0 && dPlayer < 58 && !sh.chasing) {
+          sh.chasing = true;
+          sh.chaseTimer = 6.5;
+        }
+        if (!isUnderwater || sh.chaseTimer <= 0 || dPlayer > 95) {
+          sh.chasing = false;
+        }
+
+        if (sh.chasing) {
+          anyChasing = true;
+          sh.chaseTimer -= dt;
+          const dx = playerPos.x - sh.x, dy = playerPos.y - sh.y, dz = playerPos.z - sh.z;
+          const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+          const spd = 19.5;
+          sh.x += (dx / len) * spd * dt;
+          sh.y += (dy / len) * spd * dt;
+          sh.z += (dz / len) * spd * dt;
+          sh.y = Math.min(-3.5, sh.y);
+          sh.mesh.position.set(sh.x, sh.y, sh.z);
+          sh.mesh.lookAt(playerPos.x, playerPos.y, playerPos.z);
+          sh.mesh.rotateY(Math.PI);
+
+          if (dPlayer < 5.2) {
+            onSharkBite(sh);
+            sh.chasing = false;
+            sh.cooldown = 8.0;
+          }
+        } else {
+          sh.ang += 0.35 * dt;
+          const tx = sh.homeX + Math.cos(sh.ang) * 34;
+          const tz = sh.homeZ + Math.sin(sh.ang) * 34;
+          const ty = sh.homeY + Math.sin(time * 0.8 + sh.ang) * 2.5;
+          sh.x = lerp(sh.x, tx, dt * 1.4);
+          sh.y = lerp(sh.y, ty, dt * 1.4);
+          sh.z = lerp(sh.z, tz, dt * 1.4);
+          sh.mesh.position.set(sh.x, sh.y, sh.z);
+          sh.mesh.rotation.set(0, -sh.ang, 0);
+        }
+      }
+      return anyChasing;
+    }
+  }
+
+  /* ============================================================================
+     9. COLLECTIBLES & POWER-UPS SYSTEM
+     ============================================================================ */
+  class CollectiblesSystem {
+    constructor(scene) {
+      this.scene = scene;
+      this.items = [];
+      this.sonarTimer = 0;
+
+      // Shared geometries & materials
+      this.geos = {
+        coin: new THREE.CylinderGeometry(1.15, 1.15, 0.28, 14),
+        crystal: new THREE.OctahedronGeometry(1.4, 0),
+        pearl: new THREE.SphereGeometry(1.1, 14, 12),
+        chest: new THREE.BoxGeometry(2.4, 1.6, 1.7),
+        powerup: new THREE.TorusKnotGeometry(0.9, 0.28, 36, 6)
+      };
+      this.geos.coin.rotateX(Math.PI / 2);
+
+      this.mats = {
+        coin: new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xb07d00, emissiveIntensity: 0.45, metalness: 0.85, roughness: 0.2 }),
+        crystal: new THREE.MeshStandardMaterial({ color: 0x00f5ff, emissive: 0x0088aa, emissiveIntensity: 0.75, metalness: 0.4, roughness: 0.15 }),
+        pearl: new THREE.MeshStandardMaterial({ color: 0xf7aef8, emissive: 0xb5179e, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.1 }),
+        chest: new THREE.MeshStandardMaterial({ color: 0xd4a017, emissive: 0x7a4f00, emissiveIntensity: 0.45, metalness: 0.65, roughness: 0.3 }),
+        pu_turbo: new THREE.MeshStandardMaterial({ color: 0xff6b00, emissive: 0xff4500, emissiveIntensity: 0.75 }),
+        pu_shield: new THREE.MeshStandardMaterial({ color: 0x00f5d4, emissive: 0x00aa88, emissiveIntensity: 0.75 }),
+        pu_magnet: new THREE.MeshStandardMaterial({ color: 0x9b5de5, emissive: 0x6a00f4, emissiveIntensity: 0.75 }),
+        pu_repair: new THREE.MeshStandardMaterial({ color: 0x2ee59d, emissive: 0x009955, emissiveIntensity: 0.75 }),
+        pu_o2: new THREE.MeshStandardMaterial({ color: 0x90e0ef, emissive: 0x00b4d8, emissiveIntensity: 0.85 })
+      };
+
+      this.spawnAll();
+    }
+
+    spawnAll() {
+      // Clear existing
+      for (const it of this.items) this.scene.remove(it.mesh);
+      this.items = [];
+
+      const add = (kind, x, y, z, subType = null) => {
+        const matKey = kind === 'powerup' ? subType : kind;
+        const mesh = new THREE.Mesh(this.geos[kind], this.mats[matKey]);
+        mesh.position.set(x, y, z);
+        this.scene.add(mesh);
+        this.items.push({ kind, subType, mesh, x, y, z, baseY: y, collected: false, respawn: 0 });
+      };
+
+      // Surface Gold Coins (Bay & Open Ocean trails)
+      for (let i = 0; i < 36; i++) {
+        const ang = (i / 36) * Math.PI * 2;
+        const rad = i < 18 ? randRange(48, 155) : randRange(180, 440);
+        const cx = Math.cos(ang) * rad, cz = Math.sin(ang) * rad;
+        if (ISLANDS.some(isl => dist2D(cx, cz, isl.x, isl.z) < isl.r + 12)) continue;
+        add('coin', cx, 1.4, cz);
+      }
+
+      // Underwater Blue Energy Crystals (Coral Reef + Deep Trench + Subsea)
+      for (let i = 0; i < 24; i++) {
+        const inTrench = i < 10;
+        const cx = inTrench ? -240 + randRange(-110, 110) : -175 + randRange(-120, 120);
+        const cz = inTrench ? -240 + randRange(-110, 110) : 165 + randRange(-120, 120);
+        const cy = inTrench ? randRange(-40, -24) : randRange(-16, -7);
+        add('crystal', cx, cy, cz);
+      }
+
+      // Rare Glowing Pearls (Coral Reef + Deep Trench)
+      const pearlSpots = [
+        [-165, -15, 155], [-205, -13, 195], [-140, -14, 180],
+        [-225, -36, -230], [-265, -40, -255], [-210, -34, -270],
+        [180, -20, 188], [212, -21, 212]
+      ];
+      for (const [px, py, pz] of pearlSpots) add('pearl', px, py, pz);
+
+      // Sunken Treasure Chests (Shipwreck & Hidden Coves)
+      const chestSpots = [
+        [195, -18, 200], [186, -21, 210], [208, -20, 190],
+        [-180, -16, 145], [-250, -41, -240]
+      ];
+      for (const [tx, ty, tz] of chestSpots) add('chest', tx, ty, tz);
+
+      // Surface Power-Ups
+      const surfacePUs = [
+        ['pu_turbo', 42, 1.8, -32], ['pu_shield', -62, 1.8, 38],
+        ['pu_magnet', 95, 1.8, 52], ['pu_repair', -20, 1.8, -155],
+        ['pu_turbo', 210, 1.8, -110], ['pu_shield', 290, 1.8, 120]
+      ];
+      for (const [st, x, y, z] of surfacePUs) add('powerup', x, y, z, st);
+
+      // Underwater Power-Ups
+      const subPUs = [
+        ['pu_o2', -160, -11, 140], ['pu_o2', -220, -28, -210],
+        ['pu_o2', 180, -15, 185], ['pu_turbo', -195, -13, 175],
+        ['pu_magnet', 200, -16, 210], ['pu_shield', -255, -33, -255]
+      ];
+      for (const [st, x, y, z] of subPUs) add('powerup', x, y, z, st);
+    }
+
+    update(dt, time, playerPos, magnetActive, onCollect) {
+      if (this.sonarTimer > 0) this.sonarTimer -= dt;
+      const pullRadius = magnetActive ? 34 : 0;
+      const grabRadius = 5.4;
+
+      for (const it of this.items) {
+        if (it.collected) {
+          it.respawn -= dt;
+          if (it.respawn <= 0) {
+            it.collected = false;
+            it.mesh.visible = true;
+            it.mesh.position.set(it.x, it.baseY, it.z);
+          }
+          continue;
+        }
+
+        // Bob & Spin
+        it.mesh.rotation.y += dt * (it.kind === 'powerup' ? 2.4 : 1.7);
+        const bob = Math.sin(time * 2.5 + it.x) * 0.45;
+        if (it.baseY > 0) {
+          it.mesh.position.y = getWaveHeight(it.mesh.position.x, it.mesh.position.z, time) + 1.5 + bob * 0.4;
+        } else {
+          it.mesh.position.y = it.baseY + bob;
+        }
+
+        // Sonar highlight scaling
+        const s = (this.sonarTimer > 0 && it.baseY < 0) ? 1.55 + Math.sin(time * 10) * 0.2 : 1.0;
+        it.mesh.scale.setScalar(s);
+
+        const d = it.mesh.position.distanceTo(playerPos);
+        if (pullRadius > 0 && d < pullRadius && it.kind !== 'powerup') {
+          it.mesh.position.lerp(playerPos, clamp(dt * 7.5, 0, 1));
+        }
+        if (d < grabRadius) {
+          it.collected = true;
+          it.mesh.visible = false;
+          it.respawn = it.kind === 'powerup' ? 25 : 45;
+          onCollect(it);
+        }
+      }
+    }
+  }
+
+  /* ============================================================================
+     10. OPTIONAL RACING SYSTEM (4 Race Types + AI Rivals)
+     ============================================================================ */
+  const RACE_DEFS = [
+    {
+      id: 'island_circuit',
+      name: 'Island Circuit',
+      type: 'surface',
+      laps: 2,
+      hasAI: true,
+      reward: 220,
+      start: { x: 22, y: 0, z: 36 },
+      checkpoints: [
+        [75, 0, 15], [145, 0, -90], [60, 0, -165], [-65, 0, -155],
+        [-160, 0, -70], [-145, 0, 55], [-40, 0, 125], [22, 0, 36]
+      ]
+    },
+    {
+      id: 'ocean_sprint',
+      name: 'Ocean Sprint',
+      type: 'surface',
+      laps: 1,
+      hasAI: true,
+      reward: 260,
+      start: { x: 155, y: 0, z: -120 },
+      checkpoints: [
+        [210, 0, -165], [320, 0, -150], [385, 0, -40], [340, 0, 120],
+        [240, 0, 150], [150, 0, 80]
+      ]
+    },
+    {
+      id: 'slalom_challenge',
+      name: 'Slalom Challenge',
+      type: 'surface',
+      laps: 1,
+      hasAI: false,
+      reward: 190,
+      start: { x: -75, y: 0, z: 58 },
+      checkpoints: [
+        [-45, 0, 95], [-95, 0, 135], [-40, 0, 175], [-90, 0, 215],
+        [-30, 0, 255], [30, 0, 210], [85, 0, 165]
+      ]
+    },
+    {
+      id: 'underwater_run',
+      name: 'Abyssal Dive Run',
+      type: 'underwater',
+      laps: 1,
+      hasAI: false,
+      reward: 320,
+      start: { x: -135, y: -10, z: 125 },
+      checkpoints: [
+        [-165, -13, 155], [-205, -14, 185], [-165, -16, 225],
+        [-80, -18, 220], [30, -18, 215], [135, -19, 205], [195, -16, 200]
+      ]
+    }
+  ];
+
+  class RacingSystem {
+    constructor(scene) {
+      this.scene = scene;
+      this.activeRace = null;
+      this.state = 'idle'; // 'idle' | 'countdown' | 'racing'
+      this.countdown = 0;
+      this.timer = 0;
+      this.cpIndex = 0;
+      this.lap = 1;
+      this.bestTimes = loadStore('best_times', {});
+
+      // Start Markers (tall glowing beacons)
+      this.markers = [];
+      for (const def of RACE_DEFS) {
+        const col = def.type === 'underwater' ? 0x00f5ff : 0xffb703;
+        const grp = new THREE.Group();
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.6, 1.6, def.type === 'underwater' ? 22 : 42, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false })
+        );
+        beam.position.y = def.type === 'underwater' ? 0 : 18;
+        grp.add(beam);
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(6.5, 0.5, 8, 24),
+          new THREE.MeshBasicMaterial({ color: col })
+        );
+        ring.rotation.x = def.type === 'underwater' ? 0 : Math.PI / 2;
+        ring.position.y = def.type === 'underwater' ? 0 : 1.5;
+        grp.add(ring);
+        grp.position.set(def.start.x, def.start.y, def.start.z);
+        scene.add(grp);
+        this.markers.push({ def, grp, ring });
+      }
+
+      // Active Next-Checkpoint Gate
+      this.gateGrp = new THREE.Group();
+      this.gateRing = new THREE.Mesh(
+        new THREE.TorusGeometry(9.5, 0.75, 10, 28),
+        new THREE.MeshBasicMaterial({ color: 0x00ffaa })
+      );
+      this.gateBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.5, 2.5, 55, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x00ffaa, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false })
+      );
+      this.gateBeam.position.y = 22;
+      this.gateGrp.add(this.gateRing, this.gateBeam);
+      this.gateGrp.visible = false;
+      scene.add(this.gateGrp);
+
+      // AI Rivals
+      this.rivals = [
+        { mesh: buildRivalBoat(0xff4d6d), cp: 0, lap: 1, spd: 37, active: false },
+        { mesh: buildRivalBoat(0xffb703), cp: 0, lap: 1, spd: 33, active: false }
+      ];
+      for (const r of this.rivals) {
+        r.mesh.visible = false;
+        scene.add(r.mesh);
+      }
+    }
+
+    findNearbyMarker(playerPos) {
+      if (this.state !== 'idle') return null;
+      for (const m of this.markers) {
+        const d = dist2D(playerPos.x, playerPos.z, m.def.start.x, m.def.start.z);
+        if (d < 22) return m.def;
+      }
+      return null;
+    }
+
+    startRace(def, vehicle, audio, onStartSetup) {
+      this.activeRace = def;
+      this.state = 'countdown';
+      this.countdown = 3.2;
+      this.lastCountInt = 4;
+      this.timer = 0;
+      this.cpIndex = 0;
+      this.lap = 1;
+
+      // Position player at start line facing first checkpoint
+      const [nx, ny, nz] = def.checkpoints[0];
+      const heading = Math.atan2(def.start.x - nx, def.start.z - nz);
+      onStartSetup(def.start.x, def.type === 'underwater' ? def.start.y : 0, def.start.z, heading, def.type === 'underwater');
+
+      // Spawn AI Rivals
+      this.rivals.forEach((r, idx) => {
+        if (def.hasAI) {
+          r.active = true;
+          r.cp = 0;
+          r.lap = 1;
+          const off = (idx === 0 ? -7 : 7);
+          r.mesh.position.set(def.start.x + Math.cos(heading) * off, 0.2, def.start.z - Math.sin(heading) * off);
+          r.mesh.rotation.y = heading;
+          r.mesh.visible = true;
+        } else {
+          r.active = false;
+          r.mesh.visible = false;
+        }
+      });
+
+      this.updateGateVisual();
+      this.gateGrp.visible = true;
+      document.getElementById('race-hud').classList.add('active');
+      document.getElementById('race-hud-title').textContent = def.name.toUpperCase();
+    }
+
+    quitRace() {
+      this.activeRace = null;
+      this.state = 'idle';
+      this.gateGrp.visible = false;
+      for (const r of this.rivals) { r.active = false; r.mesh.visible = false; }
+      document.getElementById('race-hud').classList.remove('active');
+      document.getElementById('countdown-overlay').classList.remove('show');
+    }
+
+    updateGateVisual() {
+      if (!this.activeRace) return;
+      const [x, y, z] = this.activeRace.checkpoints[this.cpIndex];
+      this.gateGrp.position.set(x, y === 0 ? 2.5 : y, z);
+      const isUnder = this.activeRace.type === 'underwater';
+      this.gateBeam.visible = !isUnder;
+      this.gateRing.material.color.setHex(isUnder ? 0x00f5ff : 0x2ee59d);
+    }
+
+    update(dt, time, playerPos, audio, onFinish) {
+      // Animate start markers
+      for (const m of this.markers) {
+        m.ring.rotation.z = time * 1.4;
+        m.grp.visible = (this.state === 'idle');
+      }
+
+      if (this.state === 'idle' || !this.activeRace) return;
+
+      const cdEl = document.getElementById('countdown-overlay');
+      if (this.state === 'countdown') {
+        this.countdown -= dt;
+        const cInt = Math.ceil(this.countdown);
+        if (cInt !== this.lastCountInt && cInt >= 1 && cInt <= 3) {
+          this.lastCountInt = cInt;
+          cdEl.textContent = String(cInt);
+          cdEl.classList.add('show');
+          audio.playCountdown(false);
+        }
+        if (this.countdown <= 0) {
+          this.state = 'racing';
+          cdEl.textContent = 'GO!';
+          audio.playCountdown(true);
+          setTimeout(() => cdEl.classList.remove('show'), 650);
+        }
+        return;
+      }
+
+      this.timer += dt;
+      this.gateRing.rotation.z = time * 2.2;
+
+      // Check player checkpoint pass
+      const [gx, gy, gz] = this.activeRace.checkpoints[this.cpIndex];
+      const dGate = this.activeRace.type === 'underwater'
+        ? Math.hypot(playerPos.x - gx, playerPos.y - gy, playerPos.z - gz)
+        : dist2D(playerPos.x, playerPos.z, gx, gz);
+
+      if (dGate < 14) {
+        audio.playCollect('coin');
+        this.cpIndex++;
+        if (this.cpIndex >= this.activeRace.checkpoints.length) {
+          if (this.lap < this.activeRace.laps) {
+            this.lap++;
+            this.cpIndex = 0;
+            showToast(`Lap ${this.lap}/${this.activeRace.laps}!`);
+          } else {
+            // Finished!
+            const def = this.activeRace;
+            const place = this.computePlace(playerPos);
+            const prevBest = this.bestTimes[def.id];
+            const isNewBest = !prevBest || this.timer < prevBest;
+            if (isNewBest) {
+              this.bestTimes[def.id] = this.timer;
+              saveStore('best_times', this.bestTimes);
+            }
+            const finalTime = this.timer;
+            this.quitRace();
+            onFinish(def, finalTime, this.bestTimes[def.id], isNewBest, place);
+            return;
+          }
+        }
+        this.updateGateVisual();
+      }
+
+      // Update AI rivals
+      for (const r of this.rivals) {
+        if (!r.active) continue;
+        const [tx, ty, tz] = this.activeRace.checkpoints[r.cp];
+        const dx = tx - r.mesh.position.x, dz = tz - r.mesh.position.z;
+        const d = Math.hypot(dx, dz);
+        const targetYaw = Math.atan2(-dx, -dz);
+        let diff = targetYaw - r.mesh.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        r.mesh.rotation.y += clamp(diff, -2.5 * dt, 2.5 * dt);
+        const fwdX = -Math.sin(r.mesh.rotation.y), fwdZ = -Math.cos(r.mesh.rotation.y);
+        r.mesh.position.x += fwdX * r.spd * dt;
+        r.mesh.position.z += fwdZ * r.spd * dt;
+        r.mesh.position.y = getWaveHeight(r.mesh.position.x, r.mesh.position.z, time) + 0.15;
+        if (d < 14) {
+          r.cp++;
+          if (r.cp >= this.activeRace.checkpoints.length) {
+            if (r.lap < this.activeRace.laps) { r.lap++; r.cp = 0; }
+            else { r.cp = this.activeRace.checkpoints.length - 1; r.spd = 5; }
+          }
+        }
+      }
+
+      // Update Race HUD
+      document.getElementById('race-timer').textContent = formatTime(this.timer);
+      document.getElementById('race-cp').textContent = `${this.cpIndex + 1}/${this.activeRace.checkpoints.length}`;
+      document.getElementById('race-lap').textContent = `${this.lap}/${this.activeRace.laps}`;
+      const pos = this.computePlace(playerPos);
+      document.getElementById('race-pos').textContent = pos === 1 ? '1st' : pos === 2 ? '2nd' : '3rd';
+    }
+
+    computePlace(playerPos) {
+      if (!this.activeRace || !this.activeRace.hasAI) return 1;
+      const score = (lap, cp, x, z) => {
+        const [gx, , gz] = this.activeRace.checkpoints[cp];
+        return lap * 10000 + cp * 500 - dist2D(x, z, gx, gz);
+      };
+      const pScore = score(this.lap, this.cpIndex, playerPos.x, playerPos.z);
+      let rank = 1;
+      for (const r of this.rivals) {
+        if (r.active && score(r.lap, r.cp, r.mesh.position.x, r.mesh.position.z) > pScore) rank++;
+      }
+      return rank;
+    }
+  }
+
+  /* ============================================================================
+     11. POOLED PARTICLE SYSTEM (Wake Foam, Splashes, Bubbles, Collect Bursts)
+     ============================================================================ */
+  class ParticleSystem {
+    constructor(scene, spriteTex, maxCount = 260) {
+      this.max = maxCount;
+      this.cursor = 0;
+      this.positions = new Float32Array(maxCount * 3);
+      this.colors = new Float32Array(maxCount * 3);
+      this.vel = new Float32Array(maxCount * 3);
+      this.life = new Float32Array(maxCount);
+      this.maxLife = new Float32Array(maxCount);
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+
+      const mat = new THREE.PointsMaterial({
+        size: 2.8, map: spriteTex, vertexColors: true,
+        transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      this.points = new THREE.Points(geo, mat);
+      this.points.frustumCulled = false;
+      scene.add(this.points);
+
+      // Hide all initially
+      for (let i = 0; i < maxCount; i++) this.positions[i * 3 + 1] = -9999;
+    }
+
+    spawn(x, y, z, vx, vy, vz, r, g, b, life = 0.8) {
+      const i = this.cursor;
+      this.cursor = (this.cursor + 1) % this.max;
+      const i3 = i * 3;
+      this.positions[i3] = x; this.positions[i3 + 1] = y; this.positions[i3 + 2] = z;
+      this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
+      this.colors[i3] = r; this.colors[i3 + 1] = g; this.colors[i3 + 2] = b;
+      this.life[i] = life; this.maxLife[i] = life;
+    }
+
+    burst(x, y, z, count, r, g, b, spd = 7, upBias = 3) {
+      for (let k = 0; k < count; k++) {
+        this.spawn(
+          x + randRange(-1, 1), y + randRange(-0.5, 0.5), z + randRange(-1, 1),
+          randRange(-spd, spd), randRange(-spd * 0.4, spd) + upBias, randRange(-spd, spd),
+          r, g, b, randRange(0.45, 1.0)
+        );
+      }
+    }
+
+    update(dt) {
+      for (let i = 0; i < this.max; i++) {
+        if (this.life[i] <= 0) continue;
+        this.life[i] -= dt;
+        const i3 = i * 3;
+        if (this.life[i] <= 0) {
+          this.positions[i3 + 1] = -9999;
+        } else {
+          this.positions[i3] += this.vel[i3] * dt;
+          this.positions[i3 + 1] += this.vel[i3 + 1] * dt;
+          this.positions[i3 + 2] += this.vel[i3 + 2] * dt;
+          this.vel[i3 + 1] -= 4.5 * dt;
+        }
+      }
+      this.points.geometry.attributes.position.needsUpdate = true;
+      this.points.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+
+  /* ============================================================================
+     12. MAIN GAME CONTROLLER
+     ============================================================================ */
+  class AquaShiftGame {
+    constructor() {
+      this.container = document.getElementById('game-container');
+      this.audio = new AudioEngine();
+      this.running = false;
+      this.paused = false;
+      this.inMenu = true;
+      this.time = 0;
+      this.quality = 'med';
+      this.cameraShakeEnabled = true;
+      this.shakeMag = 0;
+
+      // Input state
+      this.keys = {};
+      this.touch = { left: false, right: false, gas: false, rev: false, up: false, down: false };
+
+      // Progression & Upgrades
+      this.gold = loadStore('gold', 0);
+      this.crystals = loadStore('crystals', 0);
+      this.pearls = loadStore('pearls', 0);
+      this.upgrades = loadStore('upgrades', { speed: 1, accel: 1, handling: 1, oxygen: 1, subProp: 1 });
+
+      // Vehicle Physics State
+      this.pos = new THREE.Vector3(0, 0, 55);
+      this.vel = new THREE.Vector3();
+      this.yaw = 0;
+      this.pitch = 0;
+      this.roll = 0;
+      this.speed = 0;
+      this.hull = 100;
+      this.boost = 100;
+      this.oxygen = 100;
+
+      // Transformation State ('surface' | 'diving' | 'submerged' | 'surfacing')
+      this.mode = 'surface';
+      this.transformT = 0; // 0 = boat, 1 = submarine
+
+      // Power-ups active timers
+      this.buffs = { shield: 0, magnet: 0, turbo: 0 };
+
+      // Sonar ring mesh
+      this.sonarMesh = null;
+      this.sonarScale = 0;
+
+      this.initThree();
+      this.initSystems();
+      this.bindUI();
+      this.bindInputs();
+      this.updateHUD(0);
+
+      // Start render loop (live animated ocean behind main menu!)
+      this.lastFrame = performance.now();
+      this.rafId = requestAnimationFrame(this.loop.bind(this));
+    }
+
+    initThree() {
+      this.scene = new THREE.Scene();
+      this.surfaceFogColor = new THREE.Color(0x9be2f5);
+      this.underFogColor = new THREE.Color(0x042b47);
+      this.scene.fog = new THREE.FogExp2(this.surfaceFogColor.getHex(), 0.0014);
+
+      this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1600);
+      this.camera.position.set(0, 12, 78);
+
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.12;
+      this.container.appendChild(this.renderer.domElement);
+
+      // Lights
+      this.hemiLight = new THREE.HemisphereLight(0xbbeeff, 0x1b4965, 0.95);
+      this.scene.add(this.hemiLight);
+
+      this.sunLight = new THREE.DirectionalLight(0xfff5e0, 1.35);
+      this.sunLight.position.set(160, 210, -120);
+      this.scene.add(this.sunLight);
+
+      // Sky & Ocean
+      this.sky = createSkyDome();
+      this.scene.add(this.sky);
+
+      this.ocean = createOceanMesh();
+      this.scene.add(this.ocean);
+
+      // Sonar Pulse Ring
+      this.sonarMesh = new THREE.Mesh(
+        new THREE.RingGeometry(1.0, 2.2, 36),
+        new THREE.MeshBasicMaterial({ color: 0x00f5ff, transparent: true, opacity: 0.75, side: THREE.DoubleSide })
+      );
+      this.sonarMesh.rotation.x = Math.PI / 2;
+      this.sonarMesh.visible = false;
+      this.scene.add(this.sonarMesh);
+
+      window.addEventListener('resize', () => {
+        this.camera.aspect = window.innerWidth / window.innerHeight;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    initSystems() {
+      this.sandTex = createSandTexture();
+      this.rockTex = createRockTexture();
+      this.causticsTex = createCausticsTexture();
+      this.glowTex = createGlowSprite();
+
+      this.world = buildWorld(this.scene, this.sandTex, this.rockTex, this.causticsTex);
+      this.vehicle = buildPlayerVehicle();
+      this.vehicle.root.position.copy(this.pos);
+      this.scene.add(this.vehicle.root);
+
+      this.marine = new MarineLifeSystem(this.scene);
+      this.collectibles = new CollectiblesSystem(this.scene);
+      this.racing = new RacingSystem(this.scene);
+      this.particles = new ParticleSystem(this.scene, this.glowTex, 260);
+      this.minimapCtx = document.getElementById('minimap').getContext('2d');
+      this.camLookTarget = new THREE.Vector3();
+    }
+
+    /* --- UPGRADE STAT COMPUTATION --- */
+    getStats() {
+      const u = this.upgrades;
+      return {
+        maxBoatSpeed: 38 + (u.speed - 1) * 5.5,
+        accel: 24 + (u.accel - 1) * 4.5,
+        turnRate: 1.75 + (u.handling - 1) * 0.22,
+        o2Drain: 2.3 / (1 + (u.oxygen - 1) * 0.28),
+        maxSubSpeed: 24 + (u.subProp - 1) * 3.8
+      };
+    }
+
+    /* --- DIVE / SURFACE TRANSFORMATION --- */
+    toggleDive() {
+      if (this.inMenu || this.paused) return;
+      if (this.mode === 'surface') {
+        // Prevent diving directly on top of a shallow island beach
+        for (const isl of ISLANDS) {
+          if (dist2D(this.pos.x, this.pos.z, isl.x, isl.z) < isl.r + 10) {
+            showToast('Move into deeper water to dive!');
+            return;
+          }
+        }
+        this.mode = 'diving';
+        this.audio.playTransform(true);
+        this.particles.burst(this.pos.x, this.pos.y + 0.5, this.pos.z, 26, 0.6, 0.95, 1.0, 8, 4);
+        showToast('Engaging Dive Mode...');
+      } else if (this.mode === 'submerged') {
+        this.mode = 'surfacing';
+        this.audio.playTransform(false);
+        showToast('Ascending to Surface...');
+      }
+    }
+
+    triggerSonar() {
+      if (this.inMenu || this.paused) return;
+      this.audio.playSonar();
+      this.collectibles.sonarTimer = 7.0;
+      this.sonarScale = 1.0;
+      this.sonarMesh.position.copy(this.pos);
+      this.sonarMesh.visible = true;
+      showToast('📡 Sonar Pulse: Nearby underwater treasures revealed!');
+    }
+
+    flashOverlay(id, dur = 320) {
+      const el = document.getElementById(id);
+      el.style.opacity = '1';
+      setTimeout(() => { el.style.opacity = '0'; }, dur);
+    }
+
+    /* --- INPUT & UI BINDING --- */
+    bindInputs() {
+      window.addEventListener('keydown', (e) => {
+        const code = e.code;
+        this.keys[code] = true;
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code)) {
+          if (!this.inMenu) e.preventDefault();
+        }
+        if (this.inMenu) return;
+
+        if (code === 'Escape' || code === 'KeyP') {
+          this.togglePause();
+        } else if (code === 'Space' && !this.paused) {
+          this.toggleDive();
+        } else if (code === 'KeyE' && !this.paused) {
+          const nearRace = this.racing.findNearbyMarker(this.pos);
+          if (nearRace) this.startRaceByDef(nearRace);
+        } else if (code === 'KeyX' && !this.paused) {
+          this.triggerSonar();
+        } else if (code === 'KeyU') {
+          this.openUpgradesModal();
+        } else if (code === 'KeyM') {
+          this.toggleSound();
+        } else if (code === 'Tab' && this.racing.state !== 'idle') {
+          this.racing.quitRace();
+          showToast('Returned to Free Exploration');
+        }
+      });
+
+      window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+
+      // Touch controls
+      const bindTouch = (id, prop) => {
+        const el = document.getElementById(id);
+        const on = (e) => { e.preventDefault(); this.touch[prop] = true; };
+        const off = (e) => { e.preventDefault(); this.touch[prop] = false; };
+        el.addEventListener('touchstart', on, { passive: false });
+        el.addEventListener('touchend', off, { passive: false });
+        el.addEventListener('mousedown', on);
+        el.addEventListener('mouseup', off);
+        el.addEventListener('mouseleave', off);
+      };
+      bindTouch('t-left', 'left'); bindTouch('t-right', 'right');
+      bindTouch('t-gas', 'gas'); bindTouch('t-rev', 'rev');
+      bindTouch('t-up', 'up'); bindTouch('t-down', 'down');
+    }
+
+    bindUI() {
+      const openModal = (id) => document.getElementById(id).classList.add('open');
+      const closeModal = (id) => document.getElementById(id).classList.remove('open');
+
+      document.querySelectorAll('.close-x').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-close');
+          closeModal(target);
+          if (target === 'modal-pause' || target === 'modal-upgrades') this.setPaused(false);
+        });
+      });
+
+      // Main Menu
+      document.getElementById('btn-play').addEventListener('click', () => {
+        this.audio.init();
+        this.inMenu = false;
+        this.running = true;
+        this.paused = false;
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('touch-controls').classList.add('enabled');
+        showToast('Welcome to AQUASHIFT! Press SPACE anytime to Dive.');
+      });
+
+      document.getElementById('btn-menu-controls').addEventListener('click', () => openModal('modal-controls'));
+      document.getElementById('btn-menu-settings').addEventListener('click', () => openModal('modal-settings'));
+      document.getElementById('btn-menu-sound').addEventListener('click', () => this.toggleSound());
+
+      // HUD buttons
+      document.getElementById('btn-hud-pause').addEventListener('click', () => this.togglePause());
+      document.getElementById('btn-hud-sound').addEventListener('click', () => this.toggleSound());
+      document.getElementById('btn-hud-upgrades').addEventListener('click', () => this.openUpgradesModal());
+      document.getElementById('btn-act-dive').addEventListener('click', () => this.toggleDive());
+      document.getElementById('btn-act-sonar').addEventListener('click', () => this.triggerSonar());
+
+      const boostBtn = document.getElementById('btn-act-boost');
+      boostBtn.addEventListener('mousedown', () => { this.keys.ShiftLeft = true; });
+      boostBtn.addEventListener('mouseup', () => { this.keys.ShiftLeft = false; });
+      boostBtn.addEventListener('mouseleave', () => { this.keys.ShiftLeft = false; });
+      boostBtn.addEventListener('touchstart', (e) => { e.preventDefault(); this.keys.ShiftLeft = true; }, { passive: false });
+      boostBtn.addEventListener('touchend', (e) => { e.preventDefault(); this.keys.ShiftLeft = false; }, { passive: false });
+
+      document.getElementById('interact-prompt').addEventListener('click', () => {
+        const near = this.racing.findNearbyMarker(this.pos);
+        if (near) this.startRaceByDef(near);
+      });
+      document.getElementById('btn-quit-race').addEventListener('click', () => {
+        this.racing.quitRace();
+        showToast('Returned to Free Exploration');
+      });
+
+      // Pause Menu
+      document.getElementById('btn-resume').addEventListener('click', () => this.setPaused(false));
+      document.getElementById('btn-pause-upgrades').addEventListener('click', () => {
+        closeModal('modal-pause');
+        this.openUpgradesModal();
+      });
+      document.getElementById('btn-pause-controls').addEventListener('click', () => openModal('modal-controls'));
+      document.getElementById('btn-pause-settings').addEventListener('click', () => openModal('modal-settings'));
+      document.getElementById('btn-restart').addEventListener('click', () => {
+        closeModal('modal-pause');
+        this.restartWorld();
+      });
+      document.getElementById('btn-to-menu').addEventListener('click', () => {
+        closeModal('modal-pause');
+        this.racing.quitRace();
+        this.paused = false;
+        this.inMenu = true;
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('touch-controls').classList.remove('enabled');
+        document.getElementById('main-menu').classList.remove('hidden');
+      });
+
+      // Upgrades Repair
+      document.getElementById('btn-repair-hull').addEventListener('click', () => {
+        if (this.hull >= 99) { showToast('Hull is already at 100%!'); return; }
+        if (this.gold < 40) { showToast('Need 40 Gold to repair hull.'); return; }
+        this.gold -= 40;
+        this.hull = 100;
+        saveStore('gold', this.gold);
+        this.audio.playPowerUp();
+        this.renderUpgradesModal();
+        showToast('Hull Repaired to 100%!');
+      });
+
+      // Settings
+      document.querySelectorAll('#seg-quality .seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#seg-quality .seg-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.quality = btn.getAttribute('data-val');
+          const dpr = this.quality === 'low' ? 1.0 : this.quality === 'med' ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2.0);
+          this.renderer.setPixelRatio(dpr);
+          showToast(`Graphics Quality: ${this.quality.toUpperCase()}`);
+        });
+      });
+
+      document.getElementById('btn-set-audio').addEventListener('click', () => this.toggleSound());
+      document.getElementById('btn-set-shake').addEventListener('click', () => {
+        this.cameraShakeEnabled = !this.cameraShakeEnabled;
+        document.getElementById('btn-set-shake').textContent = this.cameraShakeEnabled ? 'ON' : 'OFF';
+      });
+
+      // Race Complete Modal
+      document.getElementById('btn-race-retry').addEventListener('click', () => {
+        closeModal('modal-race-done');
+        if (this.lastRaceDef) this.startRaceByDef(this.lastRaceDef);
+      });
+      document.getElementById('btn-race-free').addEventListener('click', () => closeModal('modal-race-done'));
+    }
+
+    toggleSound() {
+      this.audio.init();
+      const next = !this.audio.enabled;
+      this.audio.setEnabled(next);
+      document.getElementById('btn-menu-sound').textContent = next ? '🔊 Sound: ON' : '🔇 Sound: OFF';
+      document.getElementById('btn-hud-sound').textContent = next ? '🔊' : '🔇';
+      document.getElementById('btn-set-audio').textContent = next ? 'ON' : 'OFF';
+    }
+
+    togglePause() {
+      if (this.inMenu) return;
+      this.setPaused(!this.paused);
+    }
+
+    setPaused(p) {
+      this.paused = p;
+      const m = document.getElementById('modal-pause');
+      if (p) m.classList.add('open');
+      else m.classList.remove('open');
+    }
+
+    restartWorld() {
+      this.racing.quitRace();
+      this.pos.set(0, 0, 55);
+      this.vel.set(0, 0, 0);
+      this.yaw = 0; this.pitch = 0; this.roll = 0; this.speed = 0;
+      this.hull = 100; this.boost = 100; this.oxygen = 100;
+      this.mode = 'surface'; this.transformT = 0;
+      this.buffs = { shield: 0, magnet: 0, turbo: 0 };
+      this.collectibles.spawnAll();
+      this.setPaused(false);
+      document.body.classList.remove('dive-mode');
+      showToast('Expedition Restarted!');
+    }
+
+    openUpgradesModal() {
+      if (this.inMenu) return;
+      this.paused = true;
+      this.renderUpgradesModal();
+      document.getElementById('modal-upgrades').classList.add('open');
+    }
+
+    renderUpgradesModal() {
+      document.getElementById('upg-gold-bal').textContent = this.gold;
+      document.getElementById('upg-hull-txt').textContent = `${Math.round(this.hull)}%`;
+      const defs = [
+        { key: 'speed',    name: 'Hydro-Jet Engine',    desc: 'Higher top surface speed (+5.5 kts/lvl)' },
+        { key: 'accel',    name: 'Twin Turbochargers',  desc: 'Faster throttle response & acceleration' },
+        { key: 'handling', name: 'Carbon Rudder Fins',  desc: 'Sharper turning & stability in waves' },
+        { key: 'oxygen',   name: 'Deep O2 Rebreather',  desc: 'Longer underwater dive duration' },
+        { key: 'subProp',  name: 'Abyssal Thrusters',   desc: 'Stronger submerged propulsion speed' }
+      ];
+      const list = document.getElementById('upgrade-list');
+      list.innerHTML = '';
+      for (const d of defs) {
+        const lvl = this.upgrades[d.key] || 1;
+        const cost = lvl * 80;
+        const row = document.createElement('div');
+        row.className = 'upg-item';
+        const pips = Array.from({ length: 5 }, (_, i) => `<span class="pip ${i < lvl ? 'filled' : ''}"></span>`).join('');
+        row.innerHTML = `
+          <div class="upg-info">
+            <div class="upg-name">${d.name} <span style="color:#00e5ff; font-size:12px;">Lv.${lvl}</span></div>
+            <div class="upg-desc">${d.desc}</div>
+            <div class="upg-pips">${pips}</div>
+          </div>
+          <button class="btn btn-sm ${lvl >= 5 ? '' : 'btn-gold'}" ${lvl >= 5 ? 'disabled' : ''}>
+            ${lvl >= 5 ? 'MAX' : `● ${cost}`}
+          </button>
+        `;
+        const btn = row.querySelector('button');
+        if (lvl < 5) {
+          btn.addEventListener('click', () => {
+            if (this.gold < cost) { showToast(`Need ${cost} Gold!`); return; }
+            this.gold -= cost;
+            this.upgrades[d.key] = lvl + 1;
+            saveStore('gold', this.gold);
+            saveStore('upgrades', this.upgrades);
+            this.audio.playPowerUp();
+            this.renderUpgradesModal();
+            showToast(`${d.name} upgraded to Lv.${lvl + 1}!`);
+          });
+        }
+        list.appendChild(row);
+      }
+    }
+
+    startRaceByDef(def) {
+      this.lastRaceDef = def;
+      this.racing.startRace(def, this.vehicle, this.audio, (sx, sy, sz, heading, isUnder) => {
+        this.pos.set(sx, sy, sz);
+        this.yaw = heading;
+        this.speed = 0;
+        this.pitch = 0;
+        this.roll = 0;
+        if (isUnder) {
+          this.mode = 'submerged';
+          this.transformT = 1;
+          this.oxygen = 100;
+        } else {
+          this.mode = 'surface';
+          this.transformT = 0;
+        }
+      });
+    }
+
+    /* --- PHYSICS & GAMEPLAY UPDATE --- */
+    update(dt) {
+      this.time += dt;
+      this.ocean.material.uniforms.uTime.value = this.time;
+      this.causticsTex.offset.set(this.time * 0.018, this.time * 0.014);
+
+      // Animate buoys
+      for (const b of this.world.buoys) {
+        b.mesh.position.y = getWaveHeight(b.x, b.z, this.time) + 0.1;
+        b.mesh.rotation.z = Math.sin(this.time * 2 + b.x) * 0.14;
+      }
+
+      // Main menu orbiting showcase camera
+      if (this.inMenu) {
+        const ang = this.time * 0.16;
+        const wH = getWaveHeight(this.pos.x, this.pos.z, this.time);
+        this.vehicle.root.position.set(this.pos.x, wH + 0.15, this.pos.z);
+        this.vehicle.root.rotation.set(Math.sin(this.time * 1.4) * 0.04, 0.4, Math.cos(this.time * 1.1) * 0.05);
+        this.camera.position.set(this.pos.x + Math.cos(ang) * 24, 9 + Math.sin(ang * 0.7) * 2.5, this.pos.z + Math.sin(ang) * 24);
+        this.camera.lookAt(this.pos.x, 1.5, this.pos.z - 8);
+        this.ocean.position.set(Math.round(this.pos.x / 20) * 20, 0, Math.round(this.pos.z / 20) * 20);
+        this.ocean.material.uniforms.uCamPos.value.copy(this.camera.position);
+        this.audio.updateContinuous(0, 0, false, true);
+        return;
+      }
+
+      if (this.paused) {
+        this.audio.updateContinuous(0, 0, false, true);
+        return;
+      }
+
+      const stats = this.getStats();
+      const lockedByCountdown = this.racing.state === 'countdown';
+
+      // Input reading
+      const gas = lockedByCountdown ? 0 : ((this.keys.KeyW || this.touch.gas) ? 1 : 0) - ((this.keys.KeyS || this.touch.rev) ? 1 : 0);
+      const steer = lockedByCountdown ? 0 : ((this.keys.KeyA || this.keys.ArrowLeft || this.touch.left) ? 1 : 0) - ((this.keys.KeyD || this.keys.ArrowRight || this.touch.right) ? 1 : 0);
+      const boostHeld = !lockedByCountdown && (this.keys.ShiftLeft || this.keys.ShiftRight) && this.boost > 2;
+      const climbInput = lockedByCountdown ? 0 :
+        ((this.keys.KeyQ || this.keys.ArrowUp || this.touch.up) ? 1 : 0) -
+        ((this.keys.KeyE || this.keys.ArrowDown || this.touch.down) ? 1 : 0);
+
+      // Update active power-up buffs
+      if (this.buffs.shield > 0) this.buffs.shield = Math.max(0, this.buffs.shield - dt);
+      if (this.buffs.magnet > 0) this.buffs.magnet = Math.max(0, this.buffs.magnet - dt);
+      if (this.buffs.turbo > 0) this.buffs.turbo = Math.max(0, this.buffs.turbo - dt);
+      this.vehicle.shieldMesh.visible = this.buffs.shield > 0;
+      if (this.buffs.shield > 0) this.vehicle.shieldMesh.rotation.y += dt * 1.5;
+
+      // Boost energy
+      const isBoosting = boostHeld || this.buffs.turbo > 0;
+      if (boostHeld && this.buffs.turbo <= 0) {
+        this.boost = Math.max(0, this.boost - 28 * dt);
+        if (this.cameraShakeEnabled) this.shakeMag = Math.max(this.shakeMag, 0.14);
+      } else {
+        this.boost = Math.min(100, this.boost + 11 * dt);
+      }
+
+      /* --- HANDLE DIVE / SURFACE TRANSFORMATION --- */
+      if (this.mode === 'diving') {
+        this.transformT = Math.min(1, this.transformT + dt * 0.85);
+        this.speed = lerp(this.speed, 6, dt * 2.5);
+        this.pos.y = lerp(this.pos.y, -7.5, dt * 1.8);
+        this.pitch = lerp(this.pitch, -0.35, dt * 3);
+        if (Math.random() < 0.7) {
+          this.particles.spawn(this.pos.x + randRange(-1.4, 1.4), this.pos.y, this.pos.z + randRange(-1.4, 1.4), 0, 3.5, 0, 0.55, 0.95, 1.0, 0.9);
+        }
+        if (this.transformT >= 1 && this.pos.y < -5.5) {
+          this.mode = 'submerged';
+          this.flashOverlay('splash-flash', 320);
+          showToast('Dive Mode Active — Q/E or ↑/↓ for Depth');
+        }
+      } else if (this.mode === 'surfacing') {
+        this.transformT = Math.max(0, this.transformT - dt * 0.95);
+        this.pos.y += 14 * dt;
+        this.pitch = lerp(this.pitch, 0.35, dt * 3);
+        if (this.pos.y >= 0.4) {
+          this.pos.y = 0.6;
+          this.mode = 'surface';
+          this.transformT = 0;
+          this.flashOverlay('splash-flash', 350);
+          this.audio.playNoiseBurst(0.45, 1050, 0.25);
+          this.particles.burst(this.pos.x, 0.6, this.pos.z, 34, 0.9, 0.98, 1.0, 10, 6);
+          showToast('Surface Mode Restored!');
+        }
+      }
+
+      /* --- VEHICLE MOVEMENT PHYSICS --- */
+      const isSub = (this.mode === 'submerged');
+      if (this.mode === 'surface') {
+        const topSpd = stats.maxBoatSpeed * (isBoosting ? 1.48 : 1.0);
+        if (gas > 0) this.speed += stats.accel * (isBoosting ? 1.7 : 1.0) * dt;
+        else if (gas < 0) this.speed -= stats.accel * 0.75 * dt;
+        else this.speed *= Math.pow(0.28, dt); // water drag
+        this.speed = clamp(this.speed, -12, topSpd);
+
+        // Speed-dependent steering
+        const steerEff = clamp(Math.abs(this.speed) / 14, 0.22, 1.0) * (this.speed >= -0.5 ? 1 : -1);
+        this.yaw += steer * stats.turnRate * steerEff * dt;
+
+        // Forward movement
+        const fwdX = -Math.sin(this.yaw), fwdZ = -Math.cos(this.yaw);
+        this.pos.x += fwdX * this.speed * dt;
+        this.pos.z += fwdZ * this.speed * dt;
+
+        // Wave buoyancy & banking
+        const waveH = getWaveHeight(this.pos.x, this.pos.z, this.time);
+        const waveFront = getWaveHeight(this.pos.x + fwdX * 3.2, this.pos.z + fwdZ * 3.2, this.time);
+        const wavePitch = Math.atan2(waveFront - waveH, 3.2) * 0.65;
+        this.pos.y = lerp(this.pos.y, waveH + 0.18, clamp(dt * 10, 0, 1));
+        this.pitch = lerp(this.pitch, wavePitch + clamp(this.speed / topSpd, 0, 1) * 0.12 + (isBoosting ? 0.08 : 0), dt * 6);
+        this.roll = lerp(this.roll, -steer * clamp(Math.abs(this.speed) / 28, 0, 1) * 0.34, dt * 7);
+
+        // Refill Oxygen rapidly on surface
+        this.oxygen = Math.min(100, this.oxygen + 35 * dt);
+
+        // Wake & Spray Particles
+        if (Math.abs(this.speed) > 5) {
+          const sternX = this.pos.x - fwdX * 3.4, sternZ = this.pos.z - fwdZ * 3.4;
+          const rightX = Math.cos(this.yaw), rightZ = -Math.sin(this.yaw);
+          const count = this.quality === 'low' ? 1 : 2;
+          for (let k = 0; k < count; k++) {
+            const side = (k === 0 ? -1 : 1) * randRange(0.7, 1.3);
+            this.particles.spawn(
+              sternX + rightX * side, waveH + 0.15, sternZ + rightZ * side,
+              rightX * side * 2.4 - fwdX * 2, randRange(0.5, 2.2), rightZ * side * 2.4 - fwdZ * 2,
+              0.92, 0.98, 1.0, randRange(0.5, 0.9)
+            );
+          }
+        }
+      } else if (isSub) {
+        // 3D Underwater Submarine Physics
+        const topSpd = stats.maxSubSpeed * (isBoosting ? 1.55 : 1.0);
+        if (gas > 0) this.speed += stats.accel * 0.85 * (isBoosting ? 1.65 : 1.0) * dt;
+        else if (gas < 0) this.speed -= stats.accel * 0.65 * dt;
+        else this.speed *= Math.pow(0.18, dt);
+        this.speed = clamp(this.speed, -10, topSpd);
+
+        this.yaw += steer * stats.turnRate * 0.92 * dt;
+        const targetPitch = climbInput * 0.55;
+        this.pitch = lerp(this.pitch, targetPitch, dt * 5);
+        this.roll = lerp(this.roll, -steer * 0.24, dt * 5);
+
+        const fwdX = -Math.sin(this.yaw) * Math.cos(this.pitch);
+        const fwdZ = -Math.cos(this.yaw) * Math.cos(this.pitch);
+        const fwdY = Math.sin(this.pitch);
+
+        this.pos.x += fwdX * this.speed * dt;
+        this.pos.z += fwdZ * this.speed * dt;
+        this.pos.y += (fwdY * Math.max(8, Math.abs(this.speed)) + climbInput * 9.5) * dt;
+        this.pos.y = clamp(this.pos.y, -45, -2.5);
+
+        // Oxygen depletion
+        this.oxygen = Math.max(0, this.oxygen - stats.o2Drain * dt);
+        if (this.oxygen <= 0) {
+          this.mode = 'surfacing';
+          this.audio.playTransform(false);
+          showToast('⚠ Oxygen Depleted — Emergency Auto-Surface!');
+        }
+
+        // Underwater thruster bubbles
+        if (Math.abs(this.speed) > 2 || Math.random() < 0.25) {
+          this.particles.spawn(
+            this.pos.x - fwdX * 3.5 + randRange(-0.6, 0.6),
+            this.pos.y + randRange(-0.3, 0.3),
+            this.pos.z - fwdZ * 3.5 + randRange(-0.6, 0.6),
+            randRange(-0.6, 0.6), randRange(1.8, 3.6), randRange(-0.6, 0.6),
+            0.55, 0.95, 1.0, randRange(0.7, 1.3)
+          );
+        }
+      }
+
+      // World boundary gentle turn-back
+      const distFromOrigin = Math.hypot(this.pos.x, this.pos.z);
+      if (distFromOrigin > WORLD_RADIUS) {
+        const pull = (distFromOrigin - WORLD_RADIUS);
+        this.pos.x -= (this.pos.x / distFromOrigin) * pull;
+        this.pos.z -= (this.pos.z / distFromOrigin) * pull;
+        this.speed *= 0.6;
+      }
+
+      /* --- COLLISION HANDLING (Islands, Rocks, Wreck, Pillars) --- */
+      for (const col of this.world.colliders) {
+        if (col.isUnderwater && this.pos.y > -5) continue;
+        if (!col.isUnderwater && this.pos.y < -10) continue;
+        const d = dist2D(this.pos.x, this.pos.z, col.x, col.z);
+        const minD = col.r + 2.8;
+        if (d < minD && d > 0.001) {
+          const nx = (this.pos.x - col.x) / d;
+          const nz = (this.pos.z - col.z) / d;
+          this.pos.x = col.x + nx * minD;
+          this.pos.z = col.z + nz * minD;
+          if (Math.abs(this.speed) > 9) {
+            this.applyDamage(Math.min(14, Math.abs(this.speed) * 0.25));
+            this.particles.burst(this.pos.x, this.pos.y + 0.5, this.pos.z, 14, 1.0, 0.85, 0.5, 6, 3);
+          }
+          this.speed *= -0.32;
+        }
+      }
+
+      /* --- UPDATE VEHICLE 3D VISUALS & TRANSFORMATION MORPH --- */
+      this.vehicle.root.position.copy(this.pos);
+      this.vehicle.root.rotation.order = 'YXZ';
+      this.vehicle.root.rotation.set(this.pitch, this.yaw, this.roll);
+
+      // Animate propellers
+      for (const pr of this.vehicle.props) pr.rotation.z += (4 + Math.abs(this.speed) * 0.8) * dt;
+
+      // Animate submarine transformation parts
+      const t = this.transformT;
+      this.vehicle.canopy.visible = t > 0.02;
+      this.vehicle.canopy.scale.set(lerp(0.01, 1.0, t), lerp(0.01, 1.0, t), lerp(0.01, 1.0, t));
+      this.vehicle.leftFin.scale.x = lerp(0.05, 1.15, t);
+      this.vehicle.rightFin.scale.x = lerp(0.05, 1.15, t);
+      this.vehicle.leftFin.position.x = lerp(-1.3, -2.05, t);
+      this.vehicle.rightFin.position.x = lerp(1.3, 2.05, t);
+      this.vehicle.thrusterMat.opacity = t * 0.9;
+      this.vehicle.headLight.intensity = t * 3.0;
+      this.vehicle.beamMat.opacity = t * 0.16;
+
+      /* --- ENVIRONMENT TRANSITION (Surface vs Underwater) --- */
+      const underFactor = clamp(-this.camera.position.y / 3.0, 0, 1);
+      this.scene.fog.color.copy(this.surfaceFogColor).lerp(this.underFogColor, underFactor);
+      this.scene.fog.density = lerp(0.00135, 0.0105, underFactor);
+      this.sunLight.intensity = lerp(1.35, 0.55, underFactor);
+      this.hemiLight.intensity = lerp(0.95, 0.65, underFactor);
+      this.ocean.material.uniforms.uUnderwater.value = underFactor;
+      this.ocean.material.uniforms.uFogColor.value.copy(this.scene.fog.color);
+      this.ocean.material.uniforms.uFogDensity.value = this.scene.fog.density;
+      this.world.shaftMat.opacity = underFactor * 0.14;
+      document.getElementById('underwater-vignette').style.opacity = String(underFactor);
+      document.body.classList.toggle('dive-mode', underFactor > 0.45);
+
+      // Keep ocean plane centered on player
+      this.ocean.position.set(Math.round(this.pos.x / 22) * 22, 0, Math.round(this.pos.z / 22) * 22);
+      this.sky.position.copy(this.pos);
+
+      // Sonar ring expansion
+      if (this.sonarMesh.visible) {
+        this.sonarScale += dt * 78;
+        this.sonarMesh.scale.setScalar(this.sonarScale);
+        this.sonarMesh.material.opacity = clamp(1 - this.sonarScale / 130, 0, 0.75);
+        if (this.sonarScale > 130) this.sonarMesh.visible = false;
+      }
+
+      /* --- THIRD-PERSON CHASE CAMERA --- */
+      const speedNorm = clamp(Math.abs(this.speed) / 42, 0, 1.3);
+      const camDist = lerp(13.5, 17.5, speedNorm) + (isSub ? 1.5 : 0);
+      const camHeight = isSub ? 4.2 : lerp(5.4, 6.8, speedNorm);
+      const turnOffset = steer * 2.2;
+      const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
+      const desiredCam = new THREE.Vector3(
+        this.pos.x + sinY * camDist + cosY * turnOffset,
+        this.pos.y + camHeight - (isSub ? this.pitch * 4.5 : 0),
+        this.pos.z + cosY * camDist - sinY * turnOffset
+      );
+      if (!isSub && this.mode === 'surface') desiredCam.y = Math.max(desiredCam.y, getWaveHeight(desiredCam.x, desiredCam.z, this.time) + 2.2);
+
+      this.camera.position.lerp(desiredCam, clamp(dt * 6.5, 0, 1));
+      if (this.shakeMag > 0.005) {
+        this.camera.position.x += randRange(-this.shakeMag, this.shakeMag);
+        this.camera.position.y += randRange(-this.shakeMag, this.shakeMag);
+        this.shakeMag *= Math.pow(0.05, dt);
+      }
+      this.camLookTarget.set(this.pos.x - sinY * 10, this.pos.y + 1.4, this.pos.z - cosY * 10);
+      this.camera.lookAt(this.camLookTarget);
+      this.ocean.material.uniforms.uCamPos.value.copy(this.camera.position);
+
+      /* --- GAMEPLAY SYSTEMS UPDATE --- */
+      this.particles.update(dt);
+
+      const sharkChase = this.marine.update(dt, this.time, this.pos, this.pos.y < -3, () => {
+        this.applyDamage(18);
+        showToast('🦈 Shark Attack! Use Deep Boost to escape!');
+      });
+      document.getElementById('shark-warning').classList.toggle('visible', sharkChase);
+
+      this.collectibles.update(dt, this.time, this.pos, this.buffs.magnet > 0, (it) => this.onCollectItem(it));
+
+      this.racing.update(dt, this.time, this.pos, this.audio, (def, finalTime, best, isNewBest, place) => {
+        const placeBonus = place === 1 ? 100 : place === 2 ? 50 : 20;
+        const totalReward = def.reward + placeBonus + (isNewBest ? 60 : 0);
+        this.gold += totalReward;
+        saveStore('gold', this.gold);
+        this.audio.playCollect('chest');
+        document.getElementById('rc-title').textContent = `${def.name.toUpperCase()} COMPLETE!`;
+        document.getElementById('rc-time').textContent = formatTime(finalTime);
+        document.getElementById('rc-best').textContent = `${isNewBest ? '★ NEW BEST! ' : ''}Personal Best: ${formatTime(best)}`;
+        document.getElementById('rc-place').textContent = def.hasAI ? `Finished ${place === 1 ? '1st' : place === 2 ? '2nd' : '3rd'} Place!` : 'Course Completed!';
+        document.getElementById('rc-reward').textContent = `+${totalReward} Gold Earned`;
+        document.getElementById('modal-race-done').classList.add('open');
+      });
+
+      this.audio.updateContinuous(this.speed / stats.maxBoatSpeed, underFactor, isBoosting, false);
+      this.updateHUD(underFactor);
+      this.drawMiniMap();
+    }
+
+    applyDamage(amount) {
+      if (this.buffs.shield > 0) {
+        showToast('🛡 Shield Absorbed Impact!');
+        return;
+      }
+      this.hull = Math.max(0, this.hull - amount);
+      this.audio.playCollision();
+      this.flashOverlay('damage-flash', 260);
+      if (this.cameraShakeEnabled) this.shakeMag = Math.max(this.shakeMag, 0.65);
+
+      if (this.hull <= 0) {
+        showToast('⚠ Hull Critical — Emergency Tow to Tropical Bay!');
+        this.hull = 100;
+        this.oxygen = 100;
+        this.pos.set(0, 0.5, 55);
+        this.speed = 0;
+        this.mode = 'surface';
+        this.transformT = 0;
+      }
+    }
+
+    onCollectItem(it) {
+      if (it.kind === 'coin') {
+        this.gold += 15;
+        this.audio.playCollect('coin');
+        this.particles.burst(it.mesh.position.x, it.mesh.position.y, it.mesh.position.z, 12, 1.0, 0.85, 0.25, 5, 3);
+      } else if (it.kind === 'crystal') {
+        this.gold += 30; this.crystals++;
+        this.boost = Math.min(100, this.boost + 35);
+        this.oxygen = Math.min(100, this.oxygen + 18);
+        this.audio.playCollect('crystal');
+        this.particles.burst(it.mesh.position.x, it.mesh.position.y, it.mesh.position.z, 16, 0.1, 0.95, 1.0, 6, 2);
+        showToast('◆ Energy Crystal (+30 Gold, +Boost)');
+      } else if (it.kind === 'pearl') {
+        this.gold += 75; this.pearls++;
+        this.audio.playCollect('pearl');
+        this.particles.burst(it.mesh.position.x, it.mesh.position.y, it.mesh.position.z, 18, 0.96, 0.65, 0.98, 6, 2);
+        showToast('✦ Rare Glowing Pearl! (+75 Gold)');
+      } else if (it.kind === 'chest') {
+        this.gold += 150;
+        this.audio.playCollect('chest');
+        this.particles.burst(it.mesh.position.x, it.mesh.position.y, it.mesh.position.z, 26, 1.0, 0.82, 0.2, 8, 4);
+        showToast('💰 Sunken Treasure Chest! (+150 Gold)');
+      } else if (it.kind === 'powerup') {
+        this.audio.playPowerUp();
+        this.particles.burst(it.mesh.position.x, it.mesh.position.y, it.mesh.position.z, 20, 0.3, 1.0, 0.85, 7, 3);
+        if (it.subType === 'pu_turbo') { this.buffs.turbo = 8; this.boost = 100; showToast('⚡ Turbo Boost Activated (8s)!'); }
+        if (it.subType === 'pu_shield') { this.buffs.shield = 12; showToast('🛡 Energy Shield Active (12s)!'); }
+        if (it.subType === 'pu_magnet') { this.buffs.magnet = 15; showToast('🧲 Magnetic Collector Active (15s)!'); }
+        if (it.subType === 'pu_repair') { this.hull = Math.min(100, this.hull + 45); showToast('🔧 Hull Repaired (+45%)!'); }
+        if (it.subType === 'pu_o2') { this.oxygen = 100; showToast('🫧 Oxygen Tank Refilled (100%)!'); }
+      }
+      saveStore('gold', this.gold);
+      saveStore('crystals', this.crystals);
+      saveStore('pearls', this.pearls);
+    }
+
+    updateHUD(underFactor) {
+      const isSub = this.mode === 'submerged' || this.mode === 'diving';
+      document.getElementById('hud-mode-text').textContent = isSub ? 'SUBMARINE MODE' : 'SURFACE BOAT';
+      document.getElementById('hud-activity').textContent = this.racing.state !== 'idle' ? 'RACING' : 'FREE ROAM';
+      document.getElementById('zone-name').textContent = getZoneName(this.pos.x, this.pos.y, this.pos.z);
+
+      document.getElementById('hud-hull-pct').textContent = `${Math.round(this.hull)}%`;
+      document.getElementById('bar-hull').style.width = `${clamp(this.hull, 0, 100)}%`;
+
+      document.getElementById('hud-boost-pct').textContent = `${Math.round(this.boost)}%`;
+      document.getElementById('bar-boost').style.width = `${clamp(this.boost, 0, 100)}%`;
+
+      const o2Row = document.getElementById('o2-row');
+      o2Row.style.display = (isSub || this.oxygen < 99) ? 'flex' : 'none';
+      document.getElementById('hud-o2-pct').textContent = `${Math.round(this.oxygen)}%`;
+      const o2Fill = document.getElementById('bar-o2');
+      o2Fill.style.width = `${clamp(this.oxygen, 0, 100)}%`;
+      o2Fill.classList.toggle('low', this.oxygen < 28);
+
+      document.getElementById('hud-gold').textContent = this.gold;
+      document.getElementById('hud-crystals').textContent = this.crystals;
+      document.getElementById('hud-pearls').textContent = this.pearls;
+
+      const kts = Math.round(Math.abs(this.speed) * 1.15);
+      document.getElementById('hud-speed').textContent = String(kts);
+      document.getElementById('hud-depth').textContent = `DEPTH: ${Math.max(0, -this.pos.y).toFixed(1)}m`;
+
+      const diveBtn = document.getElementById('btn-act-dive');
+      diveBtn.innerHTML = isSub ? '⬆ Surface <span class="kbd">Space</span>' : '🌊 Dive <span class="kbd">Space</span>';
+
+      // Nearby race prompt
+      const near = this.racing.findNearbyMarker(this.pos);
+      const pr = document.getElementById('interact-prompt');
+      if (near) {
+        pr.textContent = `🏁 Press E — Start ${near.name} (${near.type === 'underwater' ? 'Sub' : 'Boat'})`;
+        pr.classList.add('visible');
+      } else {
+        pr.classList.remove('visible');
+      }
+
+      // Active Power-Up Badges
+      const puBar = document.getElementById('powerup-bar');
+      let html = '';
+      if (this.buffs.turbo > 0) html += `<div class="pu-badge">⚡ TURBO ${this.buffs.turbo.toFixed(0)}s</div>`;
+      if (this.buffs.shield > 0) html += `<div class="pu-badge">🛡 SHIELD ${this.buffs.shield.toFixed(0)}s</div>`;
+      if (this.buffs.magnet > 0) html += `<div class="pu-badge">🧲 MAGNET ${this.buffs.magnet.toFixed(0)}s</div>`;
+      puBar.innerHTML = html;
+    }
+
+    drawMiniMap() {
+      const ctx = this.minimapCtx;
+      const w = 160, h = 160, cx = 80, cy = 80;
+      const scale = 0.21; // world units -> pixels
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = this.pos.y < -3 ? '#031d33' : '#062b49';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle radar rings
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.14)';
+      ctx.lineWidth = 1;
+      [28, 56].forEach(r => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); });
+
+      // Islands
+      for (const isl of ISLANDS) {
+        const dx = (isl.x - this.pos.x) * scale;
+        const dz = (isl.z - this.pos.z) * scale;
+        if (Math.hypot(dx, dz) > 95) continue;
+        ctx.fillStyle = isl.rocky ? '#5c6b73' : '#d8c28a';
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dz, Math.max(3, isl.r * scale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Collectibles (within radar range)
+      for (const it of this.collectibles.items) {
+        if (it.collected) continue;
+        const dx = (it.mesh.position.x - this.pos.x) * scale;
+        const dz = (it.mesh.position.z - this.pos.z) * scale;
+        if (Math.hypot(dx, dz) > 74) continue;
+        ctx.fillStyle = it.kind === 'coin' ? '#ffd166' : it.kind === 'crystal' ? '#00f5ff' : it.kind === 'pearl' ? '#f7aef8' : it.kind === 'chest' ? '#ff9f1c' : '#2ee59d';
+        ctx.fillRect(cx + dx - 1.5, cy + dz - 1.5, 3, 3);
+      }
+
+      // Race Markers or Active Checkpoint
+      if (this.racing.state === 'idle') {
+        for (const def of RACE_DEFS) {
+          const dx = clamp((def.start.x - this.pos.x) * scale, -72, 72);
+          const dz = clamp((def.start.z - this.pos.z) * scale, -72, 72);
+          ctx.fillStyle = def.type === 'underwater' ? '#00f5ff' : '#ffb703';
+          ctx.beginPath(); ctx.arc(cx + dx, cy + dz, 4.2, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (this.racing.activeRace) {
+        const [gx, , gz] = this.racing.activeRace.checkpoints[this.racing.cpIndex];
+        const dx = clamp((gx - this.pos.x) * scale, -72, 72);
+        const dz = clamp((gz - this.pos.z) * scale, -72, 72);
+        ctx.fillStyle = '#2ee59d';
+        ctx.beginPath(); ctx.arc(cx + dx, cy + dz, 5, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Player directional arrow
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-this.yaw);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(5, 5);
+      ctx.lineTo(0, 2.5);
+      ctx.lineTo(-5, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    loop(now) {
+      const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+      this.lastFrame = now;
+      this.update(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.rafId = requestAnimationFrame(this.loop.bind(this));
+    }
+  }
+
+  window.addEventListener('load', () => {
+    window.__aquashift = new AquaShiftGame();
+  });
+})();
+</script>
+</body>
+</html>
