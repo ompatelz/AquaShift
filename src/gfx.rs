@@ -17,6 +17,7 @@ pub struct Env {
     pub hemi_intensity: f32,
     pub under: f32,        // 0 = camera above water, 1 = fully submerged
     pub daylight: f32,     // 1 = noon, 0 = night (sky colours + ambient)
+    pub cam_fwd: Vec3,     // camera look direction (for culling things behind it)
 }
 
 #[derive(Clone, Copy, PartialEq)]

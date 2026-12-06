@@ -339,7 +339,7 @@ impl Game {
             self.save.write();
             self.retire_t = 3.0;
         }
-        if self.missions.any_done() { self.retire_t -= dt; if self.retire_t <= 0.0 { self.missions.retire(); } }
+        if self.missions.any_done() { self.retire_t -= dt; if self.retire_t <= 0.0 { self.missions.retire(); self.save.mission_next = self.missions.next_index(); self.save.write(); } }
 
         // systems
         let mut ev = Vec::new();
@@ -376,6 +376,7 @@ impl Game {
         if is_key_pressed(KeyCode::Space) { self.toggle_dive(); }
         if is_key_pressed(KeyCode::V) && self.racing.state == RaceState::Idle {
             self.racing.difficulty = self.racing.difficulty.next();
+            self.save.difficulty = self.racing.difficulty.index(); self.save.write();
             self.toast(format!("Rival difficulty: {}", self.racing.difficulty.name()));
         }
         if is_key_pressed(KeyCode::R) {
@@ -449,8 +450,8 @@ impl Game {
 
     fn toggle_sound(&mut self) { let on = !self.audio.enabled(); self.audio.set_enabled(on); self.save.sound = on; }
 
-    /// Draw distance, set by the quality option (low / medium / high).
-    fn view_dist(&self) -> f32 { [300.0, 500.0, 800.0][self.save.quality.min(2) as usize] }
+    /// Draw distance (Settings > Draw Distance: near / medium / far).
+    fn view_dist(&self) -> f32 { [300.0, 500.0, 800.0][self.save.draw.min(2) as usize] }
 
     fn env(&self, menu_cam: Vec3) -> Env {
         let under = self.under_factor();
@@ -466,7 +467,7 @@ impl Game {
             sun_intensity: lerp(1.35, 0.55, under) * (0.1 + 0.9 * day),
             hemi_sky: rgb(0xbbeeff), hemi_ground: rgb(0x1b4965),
             hemi_intensity: lerp(0.95, 0.65, under) * (0.3 + 0.7 * day),
-            under, daylight: day,
+            under, daylight: day, cam_fwd: Vec3::NEG_Z,
         }
     }
 
@@ -484,6 +485,7 @@ impl Game {
         let zf = vd * 1.2;
         let camera = Camera3D { position: cam, target, up: Vec3::Y, fovy: aspect_fov.to_radians(), z_near: 0.5, z_far: zf, ..Default::default() };
         let mut env = self.env(cam);
+        env.cam_fwd = (target - cam).normalize_or_zero();
         if menu { env.under = 0.0; }
         // colour AND depth must be cleared every frame (macroquad doesn't do it implicitly)
         clear_background(Color::new(env.fog_color.x, env.fog_color.y, env.fog_color.z, 1.0));
@@ -596,7 +598,7 @@ impl Game {
 
     fn ui_data(&self) -> UiData {
         UiData { gold: self.save.gold, hull: self.hull, upgrades: self.save.upgrades, sound: self.audio.enabled(), shake: self.save.shake,
-            quality: self.save.quality, fullscreen: self.save.fullscreen, show_fps: self.save.show_fps, bests: self.racing.best,
+            quality: self.save.quality, fullscreen: self.save.fullscreen, show_fps: self.save.show_fps, draw: self.save.draw, bests: self.racing.best,
             race_done: self.race_done.take_ref() }
     }
 
@@ -610,6 +612,7 @@ impl Game {
             UiAction::ToggleShake => self.save.shake = !self.save.shake,
             UiAction::ToggleFullscreen => { self.save.fullscreen = !self.save.fullscreen; set_fullscreen(self.save.fullscreen); }
             UiAction::ToggleFps => self.save.show_fps = !self.save.show_fps,
+            UiAction::CycleDraw => self.save.draw = (self.save.draw + 1) % 3,
             UiAction::SetQuality(q) => self.save.quality = q,
             UiAction::Buy(i) => {
                 let lvl = self.save.upgrades[i];
@@ -655,6 +658,7 @@ fn vignette_tex() -> Texture2D {
 async fn main() {
     rand::srand(0x5EED);
     let save = Save::load();
+    let save_mission_next = save.mission_next;
     let mut gfx = Gfx::new();
     let world = world::World::build(&mut gfx);
     let mut audio = Audio::new().await;
@@ -663,8 +667,9 @@ async fn main() {
     set_fullscreen(save.fullscreen);
     let mut racing = Racing::new();
     racing.best = save.bests;
+    racing.difficulty = systems::Difficulty::from_index(save.difficulty);
     let mut g = Game {
-        gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::new(), retire_t: 0.0, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
+        gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
         pos: START, yaw: 0.0, pitch: 0.0, roll: 0.0, speed: 0.0, hull: 100.0, boost: 100.0, oxygen: 100.0,
         mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, sonar_found: 0, pings: vec![],
         time: 0.0, cam_pos: vec3(0.0, 8.0, 70.0), shake: 0.0, fov: 62.0, sonar: 0.0, damage_flash: 0.0, splash_flash: 0.0,

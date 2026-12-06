@@ -517,6 +517,8 @@ fn race_score(def: &RaceDef, lap: u32, cp: usize, p: Vec3) -> f32 {
 pub enum Difficulty { Easy, Medium, Undefeatable }
 impl Difficulty {
     pub fn next(self) -> Self { match self { Difficulty::Easy => Difficulty::Medium, Difficulty::Medium => Difficulty::Undefeatable, Difficulty::Undefeatable => Difficulty::Easy } }
+    pub fn from_index(i: u8) -> Self { match i { 0 => Difficulty::Easy, 1 => Difficulty::Medium, _ => Difficulty::Undefeatable } }
+    pub fn index(self) -> u8 { self as u8 }
     pub fn name(self) -> &'static str { match self { Difficulty::Easy => "Easy", Difficulty::Medium => "Medium", Difficulty::Undefeatable => "Undefeatable" } }
     fn speed(self) -> f32 { match self { Difficulty::Easy => 0.7, Difficulty::Medium => 1.0, Difficulty::Undefeatable => 1.4 } }
     fn ahead(self) -> f32 { match self { Difficulty::Easy => 0.15, Difficulty::Medium => 0.07, Difficulty::Undefeatable => 0.0 } }

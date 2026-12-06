@@ -44,14 +44,14 @@ pub struct RaceDone { pub name: String, pub time: f32, pub best: f32, pub new_be
 pub struct UiData {
     pub gold: i32, pub hull: f32, pub upgrades: Upgrades,
     pub sound: bool, pub shake: bool, pub quality: u8, // 0 low, 1 med, 2 high (render scale)
-    pub fullscreen: bool, pub show_fps: bool,
+    pub fullscreen: bool, pub show_fps: bool, pub draw: u8,
     pub bests: [f32; 4],
     pub race_done: Option<RaceDone>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum UiAction {
-    None, Play, Resume, Restart, Quit, ToggleSound, ToggleShake, ToggleFullscreen, ToggleFps,
+    None, Play, Resume, Restart, Quit, ToggleSound, ToggleShake, ToggleFullscreen, ToggleFps, CycleDraw,
     SetQuality(u8), Buy(usize), RepairHull, RaceAgain, ContinueExploring, Open(u8), // Open: 0 menu 1 controls 2 settings 3 upgrades
     Back,
 }
@@ -522,6 +522,7 @@ impl Ui {
                 for (i, n) in ["Graphics: Low", "Graphics: Medium", "Graphics: High"].iter().enumerate() {
                     let mut it = item(n, UiAction::SetQuality(i as u8)); it.mark = d.quality as usize == i; v.push(it);
                 }
+                let mut it = item("Draw Distance", UiAction::CycleDraw); it.right = ["Near", "Medium", "Far"][d.draw.min(2) as usize].into(); v.push(it);
                 let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
                 for (n, b, a) in [("Sound", d.sound, UiAction::ToggleSound), ("Camera Shake", d.shake, UiAction::ToggleShake),
                     ("Fullscreen", d.fullscreen, UiAction::ToggleFullscreen), ("Show FPS", d.show_fps, UiAction::ToggleFps)] {

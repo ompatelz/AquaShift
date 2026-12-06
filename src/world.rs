@@ -343,7 +343,7 @@ impl World {
         let k = 0.4 + 0.6 * env.daylight;
         let white = |a: f32| Color::new(k, k, k, a.clamp(0.0, 1.0));
         let near = |x: f32, z: f32, r: f32| dist2d(x, z, env.cam_pos.x, env.cam_pos.z) < r + 380.0;
-        for (x, z, ph, prof) in self.shore.iter().filter(|s| near(s.0, s.1, 40.0)) {
+        for (x, z, ph, prof) in self.shore.iter().filter(|s| near(s.0, s.1, 40.0) && (vec3(s.0, 0.0, s.1) - env.cam_pos).dot(env.cam_fwd) > -80.0) {
             let (x, z, ph) = (*x, *z, *ph);
             let e = 1.0 + 0.5 * (t * 0.9 + ph).sin(); // pulsing surf width
             foam_strip(alp, t, x, z, prof, (0.6, 0.0), (1.0, 2.5 + 1.5 * e), ph, 0.0, white(0.55));

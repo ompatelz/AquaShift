@@ -26,6 +26,14 @@ impl Missions {
         m
     }
 
+    /// Resume at a saved tier: the three goals that were active reappear (progress restarts).
+    pub fn resume(next: usize) -> Self {
+        let mut m = Missions { goals: Vec::new(), next: next.saturating_sub(3), completed: 0 };
+        for _ in 0..3 { m.spawn(); }
+        m
+    }
+    pub fn next_index(&self) -> usize { self.next }
+
     fn spawn(&mut self) {
         let tpl = self.next % TEMPLATES.len();
         let tier = (self.next / TEMPLATES.len()) as f32;
