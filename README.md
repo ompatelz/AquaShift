@@ -1,1 +1,46 @@
 # AquaShift
+
+A boat / submarine open-world game in Rust ([macroquad](https://macroquad.rs) 0.4), ported from an HTML three.js prototype.
+
+## Run it
+
+1. Install Rust (stable) from https://rustup.rs
+2. Clone and run:
+
+```
+git clone https://github.com/ompatelz/AquaShift.git
+cd AquaShift
+cargo run --release
+```
+
+The first build takes a minute or two. Always use `--release`; debug builds are much slower.
+On Linux you also need the ALSA and X11/GL dev packages (e.g. `libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev`).
+Progress is saved to `aquashift_save.txt` next to the executable.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W / S, A / D | Throttle / reverse, steer |
+| Shift | Turbo boost |
+| Space | Dive / surface (surfacing makes the sub hop out of the water) |
+| Q / E or Up / Down | Change depth while submerged (down to 85 m) |
+| X | Sonar sweep: takes ~4 s, reveals treasure and sharks on the minimap |
+| Left click or G | Fire harpoon at the creature under the cursor (sharks take 3 hits, others 1) |
+| Left-drag | Orbit the camera (eases back when released) |
+| R | Start a nearby race |
+| V | Cycle rival difficulty: Easy / Medium / Undefeatable |
+| U or B | Garage / upgrade shop |
+| Tab | Quit race |
+| Esc or P | Pause |
+| M, F, F11 | Mute, FPS counter, fullscreen |
+
+The pause menu's settings change quality, which also sets draw distance (300 / 500 / 800 m).
+
+## Develop
+
+```
+cargo test --release     # unit tests
+```
+
+Dev aid: set `AQUASHIFT_SHOT=<path>.png` to auto-play ~130 frames, save screenshots, and exit.
