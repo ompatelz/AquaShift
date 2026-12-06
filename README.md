@@ -6,6 +6,7 @@ A boat / submarine open-world game in Rust ([macroquad](https://macroquad.rs) 0.
 ![Island](screenshots/island.png)
 ![Dive](screenshots/dive.png)
 ![Menu](screenshots/menu.png)
+![Night](screenshots/night.png)
 
 Built with Claude Code; the session export is in [claude-sessions/](claude-sessions/).
 
@@ -41,6 +42,7 @@ Progress is saved to `aquashift_save.txt` next to the executable.
 | Tab | Quit race |
 | Esc or P | Pause |
 | M, F, F11 | Mute, FPS counter, fullscreen |
+| N | Toggle day / night |
 
 The pause menu's settings change quality, which also sets draw distance (300 / 500 / 800 m).
 

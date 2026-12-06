@@ -41,6 +41,7 @@ struct Game {
     pos: Vec3, yaw: f32, pitch: f32, roll: f32, speed: f32,
     hull: f32, boost: f32, oxygen: f32, mode: Mode, transform_t: f32,
     shield: f32, magnet: f32, turbo: f32, wake_acc: f32,
+    night: bool, tod: f32, // N toggles night; tod eases 0 (day) .. 1 (night)
     vy: f32, sonar_found: usize, pings: Vec<(Vec3, Color, f32)>, // hop velocity; sonar contacts (pos, colour, seconds left)
     orbit: Vec2, drag: Option<(Vec2, bool)>, // camera orbit offset (yaw, pitch); drag = (last mouse, moved)
     // presentation
@@ -56,7 +57,7 @@ impl Game {
     fn is_sub(&self) -> bool { self.mode == Mode::Submerged }
     fn under_factor(&self) -> f32 { (-self.cam_pos.y / 3.0).clamp(0.0, 1.0) }
     fn daylight(&self) -> f32 { smooth(-0.12, 0.3, self.sun_phase().cos()) }
-    fn sun_phase(&self) -> f32 { 0.5 } // always day (cycle removed on request)
+    fn sun_phase(&self) -> f32 { lerp(0.5, std::f32::consts::PI, self.tod) } // noon -> midnight; N toggles
 
     fn restart(&mut self) {
         self.racing.quit();
@@ -364,6 +365,14 @@ impl Game {
         for p in self.pings.iter_mut() { p.2 -= dt; }
         self.pings.retain(|p| p.2 > 0.0);
         self.handle_events(ev);
+        self.tod = lerp(self.tod, if self.night { 1.0 } else { 0.0 }, (dt * 0.8).min(1.0));
+        if boosting && self.speed > 5.0 { // fiery boost trail from the stern
+            let (sy, cy) = self.yaw.sin_cos();
+            for _ in 0..2 {
+                let p = self.pos + vec3(sy * 3.6 + rr(-0.4, 0.4), 0.3 + rr(0.0, 0.5), cy * 3.6 + rr(-0.4, 0.4));
+                self.particles.spawn(p, vec3(sy * 4.0, rr(0.2, 1.0), cy * 4.0), vec3(1.0, rr(0.45, 0.8), 0.2), rr(0.25, 0.5));
+            }
+        }
         self.audio.update_engine(self.speed / st.max_boat, self.under_factor(), boosting, false);
     }
 
@@ -403,6 +412,7 @@ impl Game {
         if is_key_pressed(KeyCode::U) || is_key_pressed(KeyCode::B) { self.ui.prev = Screen::Playing; self.ui.screen = Screen::Upgrades; }
         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.ui.esc_guard = true; self.ui.screen = Screen::Paused; }
         if is_key_pressed(KeyCode::M) { self.toggle_sound(); }
+        if is_key_pressed(KeyCode::N) { self.night = !self.night; self.toast(if self.night { "Night falls..." } else { "Sunrise" }); }
     }
 
     /// Shark or fish under the mouse cursor (aim ray vs targets within 120 units of the boat).
@@ -549,6 +559,17 @@ impl Game {
         // screen grade: soft vignette always, warm tint around dawn/dusk
         let (sw, sh) = (screen_width(), screen_height());
         draw_texture_ex(&self.vig, 0.0, 0.0, Color::new(0.0, 0.03, 0.06, 0.38), DrawTextureParams { dest_size: Some(vec2(sw, sh)), ..Default::default() });
+        // speed lines while boosting
+        if !menu && pose.boosting && self.speed > 5.0 {
+            let k = (self.speed.abs() / 50.0).clamp(0.3, 1.0);
+            for i in 0..36 {
+                let a = i as f32 * 0.1745 + (t * 2.0 + i as f32).sin() * 0.04;
+                let f = (t * 7.0 + i as f32 * 0.37).fract();
+                let (r0, r1) = (sh * (0.34 + f * 0.3), sh * (0.34 + f * 0.3 + 0.09 * k));
+                let (c, s) = (a.cos(), a.sin());
+                draw_line(sw / 2.0 + c * r0 * 1.3, sh / 2.0 + s * r0, sw / 2.0 + c * r1 * 1.3, sh / 2.0 + s * r1, 2.0, Color::new(1.0, 1.0, 1.0, 0.32 * k * (1.0 - f)));
+            }
+        }
         let d = env.daylight;
         let warm = (d * (1.0 - d) * 4.0).powi(2) * (1.0 - env.under);
         if warm > 0.01 { draw_rectangle(0.0, 0.0, sw, sh, Color::new(1.0, 0.5, 0.15, 0.13 * warm)); }
@@ -671,7 +692,7 @@ async fn main() {
     let mut g = Game {
         gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
         pos: START, yaw: 0.0, pitch: 0.0, roll: 0.0, speed: 0.0, hull: 100.0, boost: 100.0, oxygen: 100.0,
-        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, sonar_found: 0, pings: vec![],
+        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
         time: 0.0, cam_pos: vec3(0.0, 8.0, 70.0), shake: 0.0, fov: 62.0, sonar: 0.0, damage_flash: 0.0, splash_flash: 0.0,
         toasts: vec![], combo_n: 0, combo_t: 0.0, shark_warn: false, last_race: None, race_done: None,
         opaque: MeshBuilder::new(), alpha: MeshBuilder::new(), additive: MeshBuilder::new(), vig: vignette_tex(),
@@ -686,6 +707,7 @@ async fn main() {
         if let Some(p) = &shot {
             if frame == 20 && std::env::var("AQUASHIFT_DIVE").is_ok() { g.pos = vec3(60.0, 0.0, 200.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.pos.y = -12.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
             if frame == 20 { if let Ok(y) = std::env::var("AQUASHIFT_YAW") { g.yaw = y.parse().unwrap_or(0.0); g.cam_pos = g.pos + vec3(g.yaw.sin(), 0.4, g.yaw.cos()) * 15.0; } }
+            if frame == 1 && std::env::var("AQUASHIFT_NIGHT").is_ok() { g.night = true; g.tod = 1.0; }
             if frame == 1 { if let Ok(t) = std::env::var("AQUASHIFT_TIME") { g.time = t.parse().unwrap_or(0.0); } }
             if frame > 20 && frame < 120 { g.speed = 25.0; }
         }

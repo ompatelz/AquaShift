@@ -551,7 +551,7 @@ impl Ui {
             Screen::Menu => ("AQUASHIFT", 150.0, 0.0, 440.0),
             Screen::Paused => ("PAUSED", 70.0, 0.0, 440.0),
             Screen::Upgrades => ("GARAGE & UPGRADES", 70.0, 30.0, 640.0),
-            Screen::Controls => ("CONTROLS", 70.0, 16.0 * 26.0 + 10.0, 520.0),
+            Screen::Controls => ("CONTROLS", 70.0, 17.0 * 26.0 + 10.0, 520.0),
             Screen::Settings => ("SETTINGS", 70.0, 0.0, 440.0),
             Screen::RaceDone => ("RACE COMPLETE", 70.0, 200.0, 440.0),
             Screen::Playing => return UiAction::None,
@@ -600,7 +600,7 @@ impl Ui {
             Screen::Controls => {
                 let keys = [("W / S", "Gas / reverse"), ("A / D", "Steer"), ("Space", "Dive / surface"), ("Shift", "Turbo"),
                     ("Q / E or Up / Down", "Adjust depth"), ("R", "Start nearby race"), ("V", "Rival difficulty"), ("X", "Sonar sweep"), ("U or B", "Open garage / shop"),
-                    ("Click / G", "Harpoon shark or fish"), ("Drag LMB", "Orbit camera"), ("Esc", "Pause"), ("M", "Mute"), ("F", "Toggle FPS"), ("F11", "Fullscreen"), ("Tab", "Quit race")];
+                    ("Click / G", "Harpoon shark or fish"), ("Drag LMB", "Orbit camera"), ("Esc", "Pause"), ("M", "Mute"), ("N", "Day / night"), ("F", "Toggle FPS"), ("F11", "Fullscreen"), ("Tab", "Quit race")];
                 for (i, (k, a)) in keys.iter().enumerate() {
                     let yy = by + (22.0 + i as f32 * 26.0) * s;
                     self.txt(k, cx + 40.0 * s, yy, 16.0 * s, gold(), true);
