@@ -46,6 +46,7 @@ struct Game {
     hull: f32, boost: f32, oxygen: f32, mode: Mode, transform_t: f32,
     shield: f32, magnet: f32, turbo: f32, wake_acc: f32,
     night: bool, tod: f32, // N toggles night; tod eases 0 (day) .. 1 (night)
+    pads: Vec<Vec2>, air: f32, // jump pads; seconds airborne since a pad launch (0 = not a pad jump)
     water_y: f32, water_vs: f32, drift: f32, heave: f32, // wave under the hull, sideways skid, sub vertical momentum
     vy: f32, sonar_found: usize, pings: Vec<(Vec3, Color, f32)>, // hop velocity; sonar contacts (pos, colour, seconds left)
     orbit: Vec2, drag: Option<(Vec2, bool)>, // camera orbit offset (yaw, pitch); drag = (last mouse, moved)
@@ -68,7 +69,7 @@ impl Game {
         self.racing.quit();
         self.pos = START; self.yaw = 0.0; self.pitch = 0.0; self.roll = 0.0; self.speed = 0.0;
         self.hull = 100.0; self.boost = 100.0; self.oxygen = 100.0; self.mode = Mode::Surface; self.transform_t = 0.0;
-        self.shield = 0.0; self.magnet = 0.0; self.turbo = 0.0; self.vy = 0.0; self.drift = 0.0; self.heave = 0.0; self.pings.clear(); self.collect.reset();
+        self.shield = 0.0; self.magnet = 0.0; self.turbo = 0.0; self.vy = 0.0; self.air = 0.0; self.drift = 0.0; self.heave = 0.0; self.pings.clear(); self.collect.reset();
         self.hunt = Hunt::new(self.save.hunt, self.save.slain);
         self.toast("Expedition Restarted!");
     }
@@ -271,6 +272,11 @@ impl Game {
                     if let Some(v) = wave_launch(self.speed, self.water_vs, vs) { self.vy = v; }
                 }
                 (self.water_y, self.water_vs) = (water, vs);
+                let at = vec2(self.pos.x, self.pos.z);
+                if self.air == 0.0 && self.speed > 18.0 && self.pads.iter().any(|p| p.distance(at) < 7.0) {
+                    self.vy = 17.0; self.air = dt;
+                    self.audio.play(Sfx::PowerUp);
+                } else if self.air > 0.0 { self.air += dt; }
                 if self.vy != 0.0 || self.pos.y > wh + 0.6 {
                     self.vy -= 24.0 * dt;
                     self.pos.y += self.vy * dt;
@@ -278,6 +284,12 @@ impl Game {
                         if self.vy < -4.0 { self.speed *= 0.93; if self.save.shake { self.shake = self.shake.max(-self.vy * 0.03); }
                             self.audio.play(Sfx::Splash); self.splash_flash = 0.6; self.particles.burst(vec3(self.pos.x, wh + 0.4, self.pos.z), 26, vec3(0.9, 0.98, 1.0), 8.0, 5.0); }
                         self.pos.y = wh + 0.18; self.vy = 0.0;
+                        if self.air > 0.5 {
+                            let gold = air_reward(self.air);
+                            self.save.gold += gold; self.save.write(); self.audio.play(Sfx::Coin);
+                            self.toast(format!("Air time {:.1}s! +{} Gold", self.air, gold));
+                        }
+                        self.air = 0.0;
                     }
                 } else { self.pos.y = lerp(self.pos.y, wh + 0.18, (dt * 10.0).clamp(0.0, 1.0)); }
                 self.pitch = lerp(self.pitch, wp + (self.speed / top).clamp(0.0, 1.0) * 0.12 + if boosting { 0.08 } else { 0.0 } + self.vy * 0.025, dt * 6.0);
@@ -594,6 +606,16 @@ impl Game {
         }
         self.collect.draw(&mut self.opaque, t, cam, vd);
         self.collect.draw_glow(&mut self.additive, right, up, t, cam, vd);
+        for p in self.pads.iter().filter(|p| vec2(cam.x, cam.z).distance(**p) < vd) {
+            let at = vec3(p.x, wave_height(p.x, p.y, t) + 0.2, p.y);
+            let m = Mat4::from_translation(at);
+            self.opaque.cylinder(&m, 6.0, 6.5, 0.5, 12, hex(0xff7b00));
+            self.opaque.cylinder(&m, 3.5, 3.5, 0.7, 12, hex(0xffd166));
+            for k in 0..3 { // rising lights mark it from a distance
+                let f = (t * 0.8 + k as f32 / 3.0).fract();
+                self.additive.billboard(at + vec3(0.0, 1.0 + f * 10.0, 0.0), 2.2 * (1.0 - f), right, up, Color::new(1.0, 0.6, 0.15, 0.5 * (1.0 - f)));
+            }
+        }
         self.hunt.draw(&mut self.opaque, &mut self.additive, t, right, up, cam, vd);
         for (p, c, ttl) in &self.pings { // sonar contacts: pulsing beacons
             let a = (ttl / 3.0).min(1.0) * (0.55 + 0.25 * (t * 6.0).sin());
@@ -654,6 +676,7 @@ impl Game {
             };
             if dist2d(it.pos.x, it.pos.z, self.pos.x, self.pos.z) < 90.0 { dots.push(MapDot { x: it.pos.x, z: it.pos.z, color, big: false }); } // map render distance; farther ones need sonar
         }
+        for p in self.pads.iter().filter(|p| p.distance(vec2(self.pos.x, self.pos.z)) < 220.0) { dots.push(MapDot { x: p.x, z: p.y, color: hex(0xff7b00), big: false }); }
         for (p, color, _) in &self.pings { dots.push(MapDot { x: p.x, z: p.z, color: *color, big: false }); }
         if let Some(w) = self.hunt.waypoint() { dots.push(MapDot { x: w.x, z: w.z, color: if self.hunt.unlocked() { hex(0xff3b3b) } else { hex(0xffffff) }, big: true }); }
         if let Some(cp) = self.racing.next_checkpoint() { dots.push(MapDot { x: cp.x, z: cp.z, color: hex(0x2ee59d), big: true }); }
@@ -763,7 +786,7 @@ async fn main() {
     let mut g = Game {
         gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, hunt, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
         pos: START, yaw: 0.0, pitch: 0.0, roll: 0.0, speed: 0.0, hull: 100.0, boost: 100.0, oxygen: 100.0,
-        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, water_y: 0.0, water_vs: 0.0, drift: 0.0, heave: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
+        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, pads: jump_pads(), air: 0.0, water_y: 0.0, water_vs: 0.0, drift: 0.0, heave: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
         time: 0.0, cam_pos: vec3(0.0, 8.0, 70.0), shake: 0.0, fov: 62.0, sonar: 0.0, damage_flash: 0.0, splash_flash: 0.0,
         toasts: vec![], combo_n: 0, combo_t: 0.0, shark_warn: false, last_race: None, race_done: None,
         opaque: MeshBuilder::new(), alpha: MeshBuilder::new(), additive: MeshBuilder::new(), vig: vignette_tex(),
@@ -780,6 +803,7 @@ async fn main() {
             if frame == 20 { if let Ok(y) = std::env::var("AQUASHIFT_YAW") { g.yaw = y.parse().unwrap_or(0.0); g.cam_pos = g.pos + vec3(g.yaw.sin(), 0.4, g.yaw.cos()) * 15.0; } }
             if frame == 20 && std::env::var("AQUASHIFT_BOSS").is_ok() { g.hunt = Hunt::new(31, false); g.pos = hunt::SITE + vec3(26.0, 0.0, 45.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
             if frame == 20 && std::env::var("AQUASHIFT_FAR").is_ok() { g.pos = vec3(880.0, 0.0, 700.0); g.cam_pos = g.pos + vec3(0.0, 6.0, 15.0); }
+            if frame == 20 && std::env::var("AQUASHIFT_PAD").is_ok() { g.pos = vec3(g.pads[0].x, 0.0, g.pads[0].y + 30.0); g.cam_pos = g.pos + vec3(0.0, 6.0, 15.0); }
             if frame == 1 && std::env::var("AQUASHIFT_NIGHT").is_ok() { g.night = true; g.tod = 1.0; }
             if frame == 1 { if let Ok(t) = std::env::var("AQUASHIFT_TIME") { g.time = t.parse().unwrap_or(0.0); } }
             if frame > 20 && frame < 120 { g.speed = 25.0; }

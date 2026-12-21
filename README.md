@@ -29,6 +29,10 @@ Progress is saved to `aquashift_save.txt` next to the executable.
 
 Collect five map fragments: four are hidden underwater (wreck, reef, trench, northern deep; sonar and the white minimap dot help), and one is won in a race (first place, or finishing a solo race). The finished map leads to the **Leviathan** in the deep south. Dive near it to start the fight, move once its charge starts, and fire only while it glows.
 
+## Jump pads
+
+Hit an orange pad at speed to launch the boat; longer air time pays more gold.
+
 ## Controls
 
 | Key | Action |

@@ -70,6 +70,15 @@ pub fn wave_launch(speed: f32, prev: f32, now: f32) -> Option<f32> {
     (speed > 22.0 && prev > 1.6 && now <= prev).then(|| (prev * 2.6).min(11.0))
 }
 
+/// Jump pads on a golden-angle spiral, so they are spread from the bay to the far ocean.
+pub fn jump_pads() -> Vec<Vec2> {
+    (0..30).map(|i| { let (a, r) = (i as f32 * 2.399963, 100.0 + i as f32 * 58.0); vec2(a.cos() * r, a.sin() * r) })
+        .filter(|p| ISLANDS.iter().all(|s| dist2d(p.x, p.y, s.x, s.z) > s.r * 1.3 + 20.0))
+        .collect()
+}
+/// Gold for landing a pad jump.
+pub fn air_reward(seconds: f32) -> i32 { (seconds * 25.0).round() as i32 }
+
 pub fn zone_name(x: f32, y: f32, z: f32) -> &'static str {
     if y < -4.0 {
         if x < -140.0 && z < -120.0 && y < -20.0 { return "DEEP OCEAN TRENCH"; }
@@ -147,6 +156,13 @@ pub fn stats(u: &Upgrades) -> Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn jump_pads_are_in_open_water() {
+        let pads = jump_pads();
+        assert!(pads.len() >= 18, "{}", pads.len());
+        assert!(pads.iter().all(|p| p.length() < WORLD_RADIUS && ISLANDS.iter().all(|s| dist2d(p.x, p.y, s.x, s.z) > s.r)));
+        assert_eq!(air_reward(1.4), 35);
+    }
     #[test]
     fn boat_launches_only_when_fast_off_a_crest() {
         assert!(wave_launch(35.0, 3.0, 2.0).is_some());
