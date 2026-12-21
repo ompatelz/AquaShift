@@ -4,6 +4,7 @@ mod common;
 mod gfx;
 mod hud;
 mod missions;
+mod hunt;
 mod save;
 mod systems;
 mod vehicle;
@@ -14,6 +15,7 @@ use common::*;
 use gfx::*;
 use hud::*;
 use missions::{Metric, Missions};
+use hunt::{Hunt, HuntEvent, Hit};
 use macroquad::prelude::*;
 use save::Save;
 use systems::*;
@@ -30,12 +32,14 @@ fn rgb(c: u32) -> Vec3 { let c = hex(c); vec3(c.r, c.g, c.b) }
 fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 /// Sonar sweep radius.
 const SONAR_RANGE: f32 = 240.0;
+/// Harpoon target id of the Leviathan.
+const BOSS_ID: usize = usize::MAX;
 const START: Vec3 = Vec3::new(0.0, 0.0, 55.0);
 
 struct Game {
     gfx: Gfx, audio: Audio, ui: Ui, world: world::World,
     collect: Collectibles, marine: Marine, racing: Racing, particles: Particles,
-    save: Save, missions: Missions, retire_t: f32,
+    save: Save, missions: Missions, retire_t: f32, hunt: Hunt,
     bolts: Vec<(Vec3, usize)>, fire_cd: f32, view_proj: Mat4,
     // vehicle state
     pos: Vec3, yaw: f32, pitch: f32, roll: f32, speed: f32,
@@ -64,6 +68,7 @@ impl Game {
         self.pos = START; self.yaw = 0.0; self.pitch = 0.0; self.roll = 0.0; self.speed = 0.0;
         self.hull = 100.0; self.boost = 100.0; self.oxygen = 100.0; self.mode = Mode::Surface; self.transform_t = 0.0;
         self.shield = 0.0; self.magnet = 0.0; self.turbo = 0.0; self.vy = 0.0; self.pings.clear(); self.collect.reset();
+        self.hunt = Hunt::new(self.save.hunt, self.save.slain);
         self.toast("Expedition Restarted!");
     }
 
@@ -158,11 +163,33 @@ impl Game {
                     let reward = ((d.reward + bonus + if new_best { 60 } else { 0 }) as f32 * if d.ai { self.racing.difficulty.reward() } else { 1.0 }) as i32;
                     self.save.gold += reward;
                     self.save.bests = self.racing.best;
+                    if (place == 1 || !d.ai) && self.hunt.grant(hunt::RACE_BIT) { self.fragment_found(); }
                     self.save.write();
                     self.audio.play(Sfx::Chest);
                     self.race_done = Some(RaceDone { name: d.name.to_uppercase(), time, best, new_best, place, has_ai: d.ai, reward });
                     self.ui.screen = Screen::RaceDone;
                 }
+            }
+        }
+    }
+
+    fn fragment_found(&mut self) {
+        self.save.hunt = self.hunt.found;
+        self.save.write();
+        self.audio.play(Sfx::Pearl);
+        if self.hunt.unlocked() { self.toast("The map is complete! Something huge stirs in the deep south..."); }
+        else { self.toast(format!("Map fragment found! ({}/5)", self.hunt.count())); }
+    }
+
+    fn handle_hunt(&mut self, dt: f32) {
+        for e in self.hunt.update(dt, self.pos) {
+            match e {
+                HuntEvent::Fragment(_) => self.fragment_found(),
+                HuntEvent::Engaged => { self.oxygen = 100.0; self.audio.play(Sfx::Shark); self.toast("THE LEVIATHAN! Dodge its charge, shoot when it glows"); }
+                HuntEvent::Windup => self.audio.play(Sfx::CountBeep),
+                HuntEvent::Charge => self.audio.play(Sfx::Shark),
+                HuntEvent::Bitten => self.damage(hunt::BOSS_DAMAGE),
+                HuntEvent::Tired => { self.oxygen = (self.oxygen + 15.0).min(100.0); self.toast("It's tired - FIRE!"); }
             }
         }
     }
@@ -348,6 +375,7 @@ impl Game {
         self.collect.update(dt, self.time, self.pos, self.magnet > 0.0, &mut ev);
         self.racing.update(dt, self.time, self.pos, &mut ev);
         self.particles.update(dt);
+        self.handle_hunt(dt);
         self.update_bolts(dt);
         if self.sonar > 0.0 {
             // the ring takes ~4 s to reach SONAR_RANGE; contacts show up on the map as it passes them
@@ -359,6 +387,10 @@ impl Game {
             }
             for p in self.marine.shark_positions().into_iter().filter(|p| { let d = p.distance(self.pos); d > r0 && d <= r1 }) {
                 self.pings.push((p, hex(0xff3b3b), 6.0)); self.sonar_found += 1; // sharks move, so their blip fades fast
+            }
+            for (i, p) in hunt::FRAGMENTS.iter().enumerate() {
+                let d = p.distance(self.pos);
+                if self.hunt.found & (1 << i) == 0 && d > r0 && d <= r1 { self.pings.push((*p, hex(0xffffff), 15.0)); self.sonar_found += 1; }
             }
             if r1 > SONAR_RANGE { self.sonar = 0.0; let n = self.sonar_found; self.toast(format!("Sonar complete: {} contacts", n)); }
         }
@@ -421,7 +453,10 @@ impl Game {
         let (nx, ny) = (mx / screen_width() * 2.0 - 1.0, 1.0 - my / screen_height() * 2.0);
         let inv = self.view_proj.inverse();
         let (a, b) = (inv.project_point3(vec3(nx, ny, -1.0)), inv.project_point3(vec3(nx, ny, 1.0)));
-        self.marine.pick_target(self.pos, 120.0, a, (b - a).normalize_or_zero(), 9.0)
+        let dir = (b - a).normalize_or_zero();
+        let boss = self.hunt.pos;
+        if self.hunt.fighting() && self.pos.distance(boss) < 120.0 && (boss - a).cross(dir).length() < 12.0 { return Some((BOSS_ID, boss)); }
+        self.marine.pick_target(self.pos, 120.0, a, dir, 9.0)
     }
 
     /// Harpoon: homes on the shark/fish under the cursor (sharks take 3 hits, fish 1).
@@ -438,12 +473,14 @@ impl Game {
 
     fn update_bolts(&mut self, dt: f32) {
         self.fire_cd = (self.fire_cd - dt).max(0.0);
-        let (mut kills, mut caught) = (0, Vec::new());
+        let (mut kills, mut caught, mut boss_hits) = (0, Vec::new(), 0);
         let mut bolts = std::mem::take(&mut self.bolts);
         bolts.retain_mut(|(p, t)| {
-            let Some(tp) = self.marine.target_pos(*t) else { return false }; // target died or respawned elsewhere
+            let target = if *t == BOSS_ID { self.hunt.fighting().then_some(self.hunt.pos) } else { self.marine.target_pos(*t) };
+            let Some(tp) = target else { return false }; // target died or respawned elsewhere
             let d = tp - *p;
-            if d.length() < 3.0 {
+            if d.length() < if *t == BOSS_ID { 5.0 } else { 3.0 } {
+                if *t == BOSS_ID { boss_hits += 1; return false; }
                 self.particles.burst(tp, 14, vec3(1.0, 0.45, 0.3), 6.0, 2.0);
                 if *t >= PREY_ID { if let Some(c) = self.marine.hit_prey(*t) { caught.push(c); } }
                 else if self.marine.hit_shark(*t) { kills += 1; self.particles.burst(tp, 30, vec3(1.0, 0.8, 0.3), 9.0, 4.0); }
@@ -454,6 +491,19 @@ impl Game {
             true
         });
         self.bolts = bolts;
+        for _ in 0..boss_hits {
+            let at = self.hunt.pos;
+            match self.hunt.hit() {
+                Hit::Blocked => self.particles.burst(at, 6, vec3(0.6, 0.7, 0.8), 6.0, 1.0),
+                Hit::Damaged => self.particles.burst(at, 16, vec3(1.0, 0.75, 0.2), 9.0, 2.0),
+                Hit::Killed => {
+                    self.particles.burst(at, 120, vec3(1.0, 0.8, 0.3), 22.0, 6.0);
+                    self.save.slain = true; self.save.gold += hunt::BOSS_REWARD; self.save.write();
+                    self.audio.play(Sfx::Chest);
+                    self.toast(format!("LEVIATHAN SLAIN! The treasure is yours (+{} Gold)", hunt::BOSS_REWARD));
+                }
+            }
+        }
         for (name, gold) in caught { self.save.gold += gold; self.audio.play(Sfx::Coin); self.toast(format!("{} caught! (+{} Gold)", name, gold)); self.save.write(); }
         for _ in 0..kills { self.save.gold += 100; self.audio.play(Sfx::Chest); self.toast("Shark down! (+100 Gold)"); self.save.write(); }
     }
@@ -526,6 +576,7 @@ impl Game {
         }
         self.collect.draw(&mut self.opaque, t, cam, vd);
         self.collect.draw_glow(&mut self.additive, right, up, t, cam, vd);
+        self.hunt.draw(&mut self.opaque, &mut self.additive, t, right, up, cam, vd);
         for (p, c, ttl) in &self.pings { // sonar contacts: pulsing beacons
             let a = (ttl / 3.0).min(1.0) * (0.55 + 0.25 * (t * 6.0).sin());
             self.additive.billboard(*p, 3.2, right, up, Color::new(c.r, c.g, c.b, a));
@@ -586,6 +637,7 @@ impl Game {
             if dist2d(it.pos.x, it.pos.z, self.pos.x, self.pos.z) < 90.0 { dots.push(MapDot { x: it.pos.x, z: it.pos.z, color, big: false }); } // map render distance; farther ones need sonar
         }
         for (p, color, _) in &self.pings { dots.push(MapDot { x: p.x, z: p.z, color: *color, big: false }); }
+        if let Some(w) = self.hunt.waypoint() { dots.push(MapDot { x: w.x, z: w.z, color: if self.hunt.unlocked() { hex(0xff3b3b) } else { hex(0xffffff) }, big: true }); }
         if let Some(cp) = self.racing.next_checkpoint() { dots.push(MapDot { x: cp.x, z: cp.z, color: hex(0x2ee59d), big: true }); }
         else {
             for r in RACES.iter() { dots.push(MapDot { x: r.start[0], z: r.start[2], color: if r.underwater { hex(0x00f5ff) } else { hex(0xffb703) }, big: true }); }
@@ -612,7 +664,7 @@ impl Game {
             toasts: self.toasts.clone(), map_player: self.pos, map_yaw: self.yaw, map_dots: dots,
             damage_flash: self.damage_flash, splash_flash: self.splash_flash, under: self.under_factor(),
             fps: if self.save.show_fps { Some(get_fps()) } else { None },
-            objectives: self.missions.view(),
+            objectives: std::iter::once(self.hunt.objective()).chain(self.missions.view()).collect(),
             clock: if day > 0.75 { "DAY" } else if day > 0.3 { "DUSK" } else { "NIGHT" },
         }
     }
@@ -680,6 +732,7 @@ async fn main() {
     rand::srand(0x5EED);
     let save = Save::load();
     let save_mission_next = save.mission_next;
+    let hunt = Hunt::new(save.hunt, save.slain);
     let mut gfx = Gfx::new();
     let world = world::World::build(&mut gfx);
     let mut audio = Audio::new().await;
@@ -690,7 +743,7 @@ async fn main() {
     racing.best = save.bests;
     racing.difficulty = systems::Difficulty::from_index(save.difficulty);
     let mut g = Game {
-        gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
+        gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, hunt, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
         pos: START, yaw: 0.0, pitch: 0.0, roll: 0.0, speed: 0.0, hull: 100.0, boost: 100.0, oxygen: 100.0,
         mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
         time: 0.0, cam_pos: vec3(0.0, 8.0, 70.0), shake: 0.0, fov: 62.0, sonar: 0.0, damage_flash: 0.0, splash_flash: 0.0,
@@ -707,6 +760,7 @@ async fn main() {
         if let Some(p) = &shot {
             if frame == 20 && std::env::var("AQUASHIFT_DIVE").is_ok() { g.pos = vec3(60.0, 0.0, 200.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.pos.y = -12.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
             if frame == 20 { if let Ok(y) = std::env::var("AQUASHIFT_YAW") { g.yaw = y.parse().unwrap_or(0.0); g.cam_pos = g.pos + vec3(g.yaw.sin(), 0.4, g.yaw.cos()) * 15.0; } }
+            if frame == 20 && std::env::var("AQUASHIFT_BOSS").is_ok() { g.hunt = Hunt::new(31, false); g.pos = hunt::SITE + vec3(26.0, 0.0, 45.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
             if frame == 1 && std::env::var("AQUASHIFT_NIGHT").is_ok() { g.night = true; g.tod = 1.0; }
             if frame == 1 { if let Ok(t) = std::env::var("AQUASHIFT_TIME") { g.time = t.parse().unwrap_or(0.0); } }
             if frame > 20 && frame < 120 { g.speed = 25.0; }
@@ -732,6 +786,14 @@ async fn main() {
         if matches!(g.ui.screen, Screen::Playing) {
             let h = g.hud_data();
             g.ui.draw_hud(&h);
+            if g.hunt.fighting() { // boss health bar
+                let (w, x, y) = (screen_width() * 0.4, screen_width() * 0.3, screen_height() - 60.0);
+                draw_rectangle(x - 3.0, y - 3.0, w + 6.0, 20.0, Color::new(0.0, 0.05, 0.1, 0.75));
+                let c = if g.hunt.phase == hunt::Phase::Tired { Color::new(1.0, 0.8, 0.2, 1.0) } else { Color::new(0.85, 0.2, 0.2, 1.0) };
+                draw_rectangle(x, y, w * g.hunt.hp as f32 / hunt::BOSS_HP as f32, 14.0, c);
+                let name = "THE LEVIATHAN";
+                draw_text(name, (screen_width() - measure_text(name, None, 26, 1.0).width) / 2.0, y - 10.0, 26.0, WHITE);
+            }
             let (mx, my) = mouse_position();
             let c = if g.aimed_target().is_some() { Color::new(1.0, 0.25, 0.25, 0.95) } else { Color::new(1.0, 1.0, 1.0, 0.7) };
             draw_circle_lines(mx, my, 12.0, 2.0, c);

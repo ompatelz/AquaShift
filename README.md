@@ -25,6 +25,10 @@ The first build takes a minute or two. Always use `--release`; debug builds are 
 On Linux you also need the ALSA and X11/GL dev packages (e.g. `libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev`).
 Progress is saved to `aquashift_save.txt` next to the executable.
 
+## Treasure hunt
+
+Collect five map fragments: four are hidden underwater (wreck, reef, trench, northern deep; sonar and the white minimap dot help), and one is won in a race (first place, or finishing a solo race). The finished map leads to the **Leviathan** in the deep south. Dive near it to start the fight, move once its charge starts, and fire only while it glows.
+
 ## Controls
 
 | Key | Action |
