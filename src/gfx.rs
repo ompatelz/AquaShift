@@ -292,12 +292,12 @@ uniform mat4 Model; uniform mat4 Projection; uniform vec2 Off; uniform float Tim
 void main() {
     float x = position.x + Off.x, z = position.z + Off.y, t = Time;
     float d = sqrt(x * x + z * z);
-    float amp = mix(0.55, 1.35, clamp((d - 120.0) / 360.0, 0.0, 1.0));
+    float amp = mix(0.55, 1.35, clamp((d - 120.0) / 360.0, 0.0, 1.0)) + 1.5 * clamp((d - 600.0) / 500.0, 0.0, 1.0);
     float a1 = x * 0.045 + t * 1.35, a2 = z * 0.052 + t * 1.15, a3 = (x + z) * 0.085 - t * 1.85;
     float s = sin(a1) * 0.55 + cos(a2) * 0.45 + sin(a3) * 0.24;
     float dsx = cos(a1) * 0.045 * 0.55 + cos(a3) * 0.085 * 0.24;
     float dsz = -sin(a2) * 0.052 * 0.45 + cos(a3) * 0.085 * 0.24;
-    float dk = (d > 120.0 && d < 480.0) ? 0.8 / 360.0 / d : 0.0; // d(amp)/dx = dk * x
+    float dk = (d > 120.0 && d < 480.0) ? 0.8 / 360.0 / d : ((d > 600.0 && d < 1100.0) ? 1.5 / 500.0 / d : 0.0); // d(amp)/dx = dk * x
     vec3 nn = vec3(-(dsx * amp + s * dk * x), 1.0, -(dsz * amp + s * dk * z));
     vN = normalize(nn); vS = s; vW = vec3(x, s * amp, z);
     gl_Position = Projection * Model * vec4(vW, 1.0);
@@ -333,10 +333,17 @@ void main() {{
     vec3 body = mix(vec3(0.02, 0.15, 0.30), vec3(0.05, 0.56, 0.62), tt) * (0.25 + 0.75 * Daylight);
     float shallow = max(1.0 - smoothstep(70.0, 250.0, length(vW.xz)), 1.0 - smoothstep(60.0, 170.0, length(vW.xz - vec2(-175.0, 165.0))));
     body = mix(body, vec3(0.12, 0.78, 0.74) * (0.3 + 0.7 * Daylight), shallow * 0.55);
+    float open = smoothstep(420.0, 1100.0, length(vW.xz));
+    body = mix(body, vec3(0.01, 0.10, 0.27) * (0.3 + 0.7 * Daylight) + vec3(0.0, 0.16, 0.22) * max(vS, 0.0) * Daylight, open * 0.8); // deep open-sea blue
+    float patchy = sin(vW.x * 0.013 + Time * 0.09) * sin(vW.z * 0.017 - Time * 0.07) + 0.5 * sin((vW.x - vW.z) * 0.031);
+    body *= 1.0 + 0.11 * patchy; // drifting light/shade so big water isn't one flat colour
     body += vec3(0.0, 0.10, 0.08) * smoothstep(0.3, 1.0, vS) * Daylight; // light scattering in crests
+    body += vec3(0.02, 0.22, 0.18) * pow(max(dot(V, -SunDir * vec3(1.0, -1.0, 1.0)), 0.0), 3.0) * smoothstep(-0.2, 0.9, vS) * Daylight; // sun through the wave backs
     vec3 col = mix(body, refl, fres);
     float sh = max(dot(N, normalize(SunDir + V)), 0.0);
-    col += SunColor * (pow(sh, 300.0) * 2.2 + pow(sh, 40.0) * 0.18) * smoothstep(0.0, 0.2, SunDir.y);
+    vec2 cell = floor(vW.xz * 1.4);
+    float twinkle = step(0.93, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453 + Time * 0.6));
+    col += SunColor * (pow(sh, 300.0) * 2.2 + pow(sh, 40.0) * 0.18 + pow(sh, 60.0) * twinkle * 1.4 * (1.0 - smoothstep(60.0, 320.0, dist))) * smoothstep(0.0, 0.2, SunDir.y);
     float foam = smoothstep(0.78, 1.05, vS + 0.08 * sin(vW.x * 0.9 + Time * 2.0) * sin(vW.z * 0.7 - Time * 1.6)) * (1.0 - fogF);
     col = mix(col, vec3(0.92, 0.97, 1.0) * dl, foam * 0.8);
     col = mix(col, FogColor, fogF);
@@ -383,7 +390,7 @@ pub struct Gfx {
 }
 
 const OCEAN_CELLS: usize = 160;
-const OCEAN_SIZE: f32 = 1400.0;
+const OCEAN_SIZE: f32 = 2000.0;
 
 /// Run `f` (which queues macroquad draws) with depth writes disabled; flushes so the mask applies only to them.
 fn no_depth_write(f: impl FnOnce()) {

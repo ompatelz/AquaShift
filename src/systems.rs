@@ -107,6 +107,20 @@ impl Collectibles {
             (O2, [180., -15., 185.]), (Turbo, [-195., -13., 175.]), (Magnet, [200., -16., 210.]), (Shield, [-255., -33., -255.])] {
             add(k, p[0], p[1], p[2]);
         }
+        // outer ocean: coin trails, crystals, a few deep chests and boosts so the long trips pay off
+        let mut placed = 0;
+        while placed < 130 {
+            let (ang, rad) = (rr(0.0, TAU), rr(600.0, 2200.0));
+            let (x, z) = (ang.cos() * rad, ang.sin() * rad);
+            if ISLANDS.iter().any(|s| dist2d(x, z, s.x, s.z) < s.r * 1.6) { continue; }
+            match placed % 13 {
+                0 => add(ItemKind::Chest, x, seabed_height(x, z) + 2.0, z),
+                1 => add(Turbo, x, 1.8, z),
+                2 | 3 => add(ItemKind::Crystal, x, rr(-50.0, -12.0), z),
+                _ => add(ItemKind::Coin, x, 1.4, z),
+            }
+            placed += 1;
+        }
     }
     /// Bob/spin, sonar scale pulse, magnet pull (radius 34, never powerups), grab radius 5.4,
     /// respawn 25s powerups / 45s others. Pushes Event::Collect.
@@ -700,7 +714,10 @@ mod tests {
 
     #[test]
     fn spawn_counts() {
-        let c = Collectibles::new();
+        let mut c = Collectibles::new();
+        let outer: Vec<_> = c.items.iter().filter(|i| i.pos.x.hypot(i.pos.z) > 590.0).map(|i| i.kind).collect();
+        assert_eq!(outer.len(), 130);
+        c.items.retain(|i| i.pos.x.hypot(i.pos.z) <= 590.0);
         let coins = count(&c, ItemKind::Coin);
         assert!(coins >= 20 && coins <= 36, "coins {coins}");
         assert_eq!(count(&c, ItemKind::Crystal), 24);

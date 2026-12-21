@@ -46,6 +46,7 @@ struct Game {
     hull: f32, boost: f32, oxygen: f32, mode: Mode, transform_t: f32,
     shield: f32, magnet: f32, turbo: f32, wake_acc: f32,
     night: bool, tod: f32, // N toggles night; tod eases 0 (day) .. 1 (night)
+    water_y: f32, water_vs: f32, drift: f32, heave: f32, // wave under the hull, sideways skid, sub vertical momentum
     vy: f32, sonar_found: usize, pings: Vec<(Vec3, Color, f32)>, // hop velocity; sonar contacts (pos, colour, seconds left)
     orbit: Vec2, drag: Option<(Vec2, bool)>, // camera orbit offset (yaw, pitch); drag = (last mouse, moved)
     // presentation
@@ -67,7 +68,7 @@ impl Game {
         self.racing.quit();
         self.pos = START; self.yaw = 0.0; self.pitch = 0.0; self.roll = 0.0; self.speed = 0.0;
         self.hull = 100.0; self.boost = 100.0; self.oxygen = 100.0; self.mode = Mode::Surface; self.transform_t = 0.0;
-        self.shield = 0.0; self.magnet = 0.0; self.turbo = 0.0; self.vy = 0.0; self.pings.clear(); self.collect.reset();
+        self.shield = 0.0; self.magnet = 0.0; self.turbo = 0.0; self.vy = 0.0; self.drift = 0.0; self.heave = 0.0; self.pings.clear(); self.collect.reset();
         self.hunt = Hunt::new(self.save.hunt, self.save.slain);
         self.toast("Expedition Restarted!");
     }
@@ -256,21 +257,35 @@ impl Game {
             let (sy, cy) = self.yaw.sin_cos();
             let (fx, fz) = (-sy, -cy);
             self.pos.x += fx * self.speed * dt; self.pos.z += fz * self.speed * dt;
+            // momentum: the hull skids outward in turns and settles again
+            let skid = if self.vy == 0.0 { steer * self.speed * 0.22 } else { self.drift };
+            self.drift = lerp(self.drift, skid, (dt * 2.2).min(1.0));
+            self.pos.x += cy * self.drift * dt; self.pos.z -= sy * self.drift * dt;
             let wh = wave_height(self.pos.x, self.pos.z, self.time);
             let wf = wave_height(self.pos.x + fx * 3.2, self.pos.z + fz * 3.2, self.time);
             let wp = (wf - wh).atan2(3.2) * 0.65;
             if on_surf {
+                let water = wh + 0.18;
+                let vs = ((water - self.water_y) / dt.max(1e-4)).clamp(-12.0, 12.0);
+                if self.vy == 0.0 {
+                    if let Some(v) = wave_launch(self.speed, self.water_vs, vs) { self.vy = v; }
+                }
+                (self.water_y, self.water_vs) = (water, vs);
                 if self.vy != 0.0 || self.pos.y > wh + 0.6 {
                     self.vy -= 24.0 * dt;
                     self.pos.y += self.vy * dt;
                     if self.pos.y <= wh + 0.18 && self.vy < 0.0 {
-                        if self.vy < -4.0 { self.audio.play(Sfx::Splash); self.splash_flash = 0.6; self.particles.burst(vec3(self.pos.x, wh + 0.4, self.pos.z), 26, vec3(0.9, 0.98, 1.0), 8.0, 5.0); }
+                        if self.vy < -4.0 { self.speed *= 0.93; if self.save.shake { self.shake = self.shake.max(-self.vy * 0.03); }
+                            self.audio.play(Sfx::Splash); self.splash_flash = 0.6; self.particles.burst(vec3(self.pos.x, wh + 0.4, self.pos.z), 26, vec3(0.9, 0.98, 1.0), 8.0, 5.0); }
                         self.pos.y = wh + 0.18; self.vy = 0.0;
                     }
                 } else { self.pos.y = lerp(self.pos.y, wh + 0.18, (dt * 10.0).clamp(0.0, 1.0)); }
-                self.pitch = lerp(self.pitch, wp + (self.speed / top).clamp(0.0, 1.0) * 0.12 + if boosting { 0.08 } else { 0.0 }, dt * 6.0);
+                self.pitch = lerp(self.pitch, wp + (self.speed / top).clamp(0.0, 1.0) * 0.12 + if boosting { 0.08 } else { 0.0 } + self.vy * 0.025, dt * 6.0);
             }
-            self.roll = lerp(self.roll, -steer * (self.speed.abs() / 28.0).clamp(0.0, 1.0) * 0.34, dt * 7.0);
+            // lean with the turn and with the wave's side slope
+            let side = |k: f32| wave_height(self.pos.x + cy * k, self.pos.z - sy * k, self.time);
+            let slope = if on_surf && self.vy == 0.0 { (side(2.0) - side(-2.0)).atan2(4.0) * 0.7 } else { 0.0 };
+            self.roll = lerp(self.roll, -steer * (self.speed.abs() / 28.0).clamp(0.0, 1.0) * 0.34 + slope, dt * 7.0);
             if on_surf { self.oxygen = (self.oxygen + 35.0 * dt).min(100.0); }
             if on_surf && self.speed.abs() > 5.0 {
                 self.wake_acc += dt * if self.save.quality == 0 { 45.0 } else { 80.0 } * (self.speed.abs() / 30.0).clamp(0.3, 1.2);
@@ -297,7 +312,10 @@ impl Game {
             let (sy, cy) = self.yaw.sin_cos();
             let (fx, fz, fy) = (-sy * self.pitch.cos(), -cy * self.pitch.cos(), self.pitch.sin());
             self.pos.x += fx * self.speed * dt; self.pos.z += fz * self.speed * dt;
-            if submerged { self.pos.y += (fy * self.speed.abs().max(8.0) + climb * 9.5) * dt; }
+            if submerged {
+                self.heave = lerp(self.heave, climb * 11.0, (dt * 2.6).min(1.0)); // ballast momentum
+                self.pos.y += (fy * self.speed.abs().max(8.0) + self.heave) * dt;
+            }
             // improvement over the original: the seabed is solid
             let floor = seabed_height(self.pos.x, self.pos.z) + 2.5;
             if submerged { self.pos.y = self.pos.y.clamp(-85.0, -2.5).max(floor.min(-2.5)); self.oxygen = (self.oxygen - st.o2_drain * dt).max(0.0); }
@@ -745,7 +763,7 @@ async fn main() {
     let mut g = Game {
         gfx, audio, ui, world, collect: Collectibles::new(), marine: Marine::new(), racing, particles: Particles::new(), save, missions: Missions::resume(save_mission_next), retire_t: 0.0, hunt, bolts: vec![], fire_cd: 0.0, view_proj: Mat4::IDENTITY,
         pos: START, yaw: 0.0, pitch: 0.0, roll: 0.0, speed: 0.0, hull: 100.0, boost: 100.0, oxygen: 100.0,
-        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
+        mode: Mode::Surface, transform_t: 0.0, shield: 0.0, magnet: 0.0, turbo: 0.0, wake_acc: 0.0, orbit: Vec2::ZERO, drag: None, vy: 0.0, water_y: 0.0, water_vs: 0.0, drift: 0.0, heave: 0.0, sonar_found: 0, pings: vec![], night: false, tod: 0.0,
         time: 0.0, cam_pos: vec3(0.0, 8.0, 70.0), shake: 0.0, fov: 62.0, sonar: 0.0, damage_flash: 0.0, splash_flash: 0.0,
         toasts: vec![], combo_n: 0, combo_t: 0.0, shark_warn: false, last_race: None, race_done: None,
         opaque: MeshBuilder::new(), alpha: MeshBuilder::new(), additive: MeshBuilder::new(), vig: vignette_tex(),
@@ -761,6 +779,7 @@ async fn main() {
             if frame == 20 && std::env::var("AQUASHIFT_DIVE").is_ok() { g.pos = vec3(60.0, 0.0, 200.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.pos.y = -12.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
             if frame == 20 { if let Ok(y) = std::env::var("AQUASHIFT_YAW") { g.yaw = y.parse().unwrap_or(0.0); g.cam_pos = g.pos + vec3(g.yaw.sin(), 0.4, g.yaw.cos()) * 15.0; } }
             if frame == 20 && std::env::var("AQUASHIFT_BOSS").is_ok() { g.hunt = Hunt::new(31, false); g.pos = hunt::SITE + vec3(26.0, 0.0, 45.0); g.mode = Mode::Submerged; g.transform_t = 1.0; g.cam_pos = g.pos + vec3(0.0, 4.0, 14.0); }
+            if frame == 20 && std::env::var("AQUASHIFT_FAR").is_ok() { g.pos = vec3(880.0, 0.0, 700.0); g.cam_pos = g.pos + vec3(0.0, 6.0, 15.0); }
             if frame == 1 && std::env::var("AQUASHIFT_NIGHT").is_ok() { g.night = true; g.tod = 1.0; }
             if frame == 1 { if let Ok(t) = std::env::var("AQUASHIFT_TIME") { g.time = t.parse().unwrap_or(0.0); } }
             if frame > 20 && frame < 120 { g.speed = 25.0; }

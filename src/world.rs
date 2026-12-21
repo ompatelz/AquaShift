@@ -50,9 +50,9 @@ impl World {
         let mut colliders = Vec::new();
         let mut shore = Vec::new();
 
-        // 1. Seabed: 96x96 cells over 1850x1850, colour by depth + hash speckle.
-        let (n, half) = (96usize, 925.0f32);
-        let step = 1850.0 / n as f32;
+        // 1. Seabed: 256x256 cells over the whole world, colour by depth + hash speckle.
+        let (n, half) = (256usize, WORLD_RADIUS + 200.0);
+        let step = 2.0 * half / n as f32;
         let (sand, teal, deep) = (col(0.80, 0.72, 0.52), col(0.23, 0.56, 0.65), col(0.04, 0.13, 0.27));
         let hgt: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| {
             seabed_height(-half + (i % (n + 1)) as f32 * step, -half + (i / (n + 1)) as f32 * step)
@@ -66,7 +66,7 @@ impl World {
                 let avg = (ya + yb + yc + yd) * 0.25;
                 let t = ((-avg - 3.0) / 22.0).clamp(0.0, 1.0);
                 let c = if t < 0.5 { mix(sand, teal, t * 2.0) } else { mix(teal, deep, (t - 0.5) * 2.0) };
-                let k = 0.92 + 0.16 * hash2(ix as f32, iz as f32) + if (ix + iz) % 2 == 0 { 0.03 } else { 0.0 };
+                let k = 0.96 + 0.08 * hash2(ix as f32, iz as f32); // faint speckle: stronger reads as squares through the water
                 b.quad(vec3(x0, ya, z0), vec3(x0, yb, z1), vec3(x1, yc, z1), vec3(x1, yd, z0), tint(c, k));
             }
         }
@@ -129,8 +129,8 @@ impl World {
 
         // 5. Sea rocks
         let mut sea_rocks = Vec::new();
-        for _ in 0..22 {
-            let (ang, rad) = (rr(0.0, TAU), rr(130.0, 560.0));
+        for i in 0..90 {
+            let (ang, rad) = (rr(0.0, TAU), if i < 22 { rr(130.0, 560.0) } else { rr(600.0, WORLD_RADIUS - 100.0) });
             let (rx, rz) = (ang.cos() * rad, ang.sin() * rad);
             let s = rr(0.8, 1.9);
             let rot = eul(rr(0.0, 1.0), rr(0.0, 1.0), rr(0.0, 1.0));
@@ -494,7 +494,7 @@ mod tests {
     fn generates_colliders_and_geometry() {
         let (b, g, w) = World::generate();
         let rocks = w.colliders.iter().filter(|c| !c.under).count() - ISLANDS.len();
-        assert!(rocks <= 22);
+        assert!(rocks <= 90);
         assert_eq!(w.colliders.iter().filter(|c| c.under).count(), 15);
         assert_eq!(w.colliders.len(), ISLANDS.len() + rocks + 15);
         assert!(b.vertex_count() > 30_000);
